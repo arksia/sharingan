@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "Sharingan",
+  "version": "0.1.0",
+  "description": "DOM 变化分析工具 - 帮助前端工程师分析和复刻网站效果",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "Sharingan - DOM 分析器"
+  },
+  "background": {
+    "service_worker": "service-worker-loader.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "js": [
+        "assets/index.ts-loader-eSpVb66N.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "devtools_page": "src/devtools/devtools.html",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "webNavigation"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "resources": [
+        "assets/messaging-Bo83GnFH.js",
+        "assets/index.ts-BLs9nz21.js"
+      ],
+      "use_dynamic_url": false
+    }
+  ]
+}

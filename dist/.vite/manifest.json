@@ -1,0 +1,97 @@
+{
+  "../../../@crx/manifest": {
+    "file": "assets/crx-manifest.js-QJZnkkew.js",
+    "name": "crx-manifest.js",
+    "src": "../../../@crx/manifest",
+    "isEntry": true
+  },
+  "__commonjsHelpers-Cpj98o6Y.js": {
+    "file": "assets/_commonjsHelpers-Cpj98o6Y.js",
+    "name": "_commonjsHelpers"
+  },
+  "_client-woeTvM8-.js": {
+    "file": "assets/client-woeTvM8-.js",
+    "name": "client",
+    "imports": [
+      "__commonjsHelpers-Cpj98o6Y.js"
+    ]
+  },
+  "_index.ts-loader-eSpVb66N.js": {
+    "file": "assets/index.ts-loader-eSpVb66N.js",
+    "src": "_index.ts-loader-eSpVb66N.js"
+  },
+  "_messaging-Bo83GnFH.js": {
+    "file": "assets/messaging-Bo83GnFH.js",
+    "name": "messaging"
+  },
+  "_modulepreload-polyfill-B5Qt9EMX.js": {
+    "file": "assets/modulepreload-polyfill-B5Qt9EMX.js",
+    "name": "modulepreload-polyfill"
+  },
+  "_storage-D-haUe9M.js": {
+    "file": "assets/storage-D-haUe9M.js",
+    "name": "storage",
+    "imports": [
+      "__commonjsHelpers-Cpj98o6Y.js"
+    ]
+  },
+  "src/background/index.ts": {
+    "file": "assets/index.ts-BKdFvjdv.js",
+    "name": "index.ts",
+    "src": "src/background/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_messaging-Bo83GnFH.js",
+      "_storage-D-haUe9M.js",
+      "__commonjsHelpers-Cpj98o6Y.js"
+    ]
+  },
+  "src/content/index.ts": {
+    "file": "assets/index.ts-BLs9nz21.js",
+    "name": "index.ts",
+    "src": "src/content/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_messaging-Bo83GnFH.js"
+    ]
+  },
+  "src/devtools/devtools.html": {
+    "file": "assets/devtools-wURAZ8Km.js",
+    "name": "devtools",
+    "src": "src/devtools/devtools.html",
+    "isEntry": true,
+    "imports": [
+      "_modulepreload-polyfill-B5Qt9EMX.js"
+    ]
+  },
+  "src/devtools/panel.html": {
+    "file": "assets/panel-M0TJs6z2.js",
+    "name": "panel",
+    "src": "src/devtools/panel.html",
+    "isEntry": true,
+    "imports": [
+      "_modulepreload-polyfill-B5Qt9EMX.js",
+      "_client-woeTvM8-.js",
+      "_storage-D-haUe9M.js",
+      "__commonjsHelpers-Cpj98o6Y.js"
+    ],
+    "css": [
+      "assets/panel-B8rV0uBH.css"
+    ]
+  },
+  "src/popup/popup.html": {
+    "file": "assets/popup.html-XXQN6zaB.js",
+    "name": "popup.html",
+    "src": "src/popup/popup.html",
+    "isEntry": true,
+    "imports": [
+      "_modulepreload-polyfill-B5Qt9EMX.js",
+      "_client-woeTvM8-.js",
+      "_messaging-Bo83GnFH.js",
+      "__commonjsHelpers-Cpj98o6Y.js"
+    ],
+    "css": [
+      "assets/popup-weCWzN5Y.css"
+    ]
+  }
+}
