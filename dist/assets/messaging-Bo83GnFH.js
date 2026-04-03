@@ -1,1 +1,0 @@
-async function s(e,n){const r={type:e,payload:n};return chrome.runtime.sendMessage(r)}function a(e){chrome.runtime.onMessage.addListener((n,r,o)=>{const t=e(n,r,o);return t instanceof Promise?(t.then(o).catch(console.error),!0):t})}function c(){return`${Date.now()}-${Math.random().toString(36).slice(2,11)}`}export{c as g,a as o,s};

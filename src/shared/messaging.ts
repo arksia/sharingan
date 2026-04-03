@@ -1,31 +1,23 @@
-import type { Message, MessageType } from './types';
+import type { ExtensionMessage, MessageType } from './types';
 
-/**
- * 发送消息到 Background Service Worker
- */
 export async function sendToBackground<T = unknown, R = unknown>(
   type: MessageType,
   payload?: T
 ): Promise<R> {
-  const message: Message<T> = { type, payload };
-  return chrome.runtime.sendMessage(message);
+  return chrome.runtime.sendMessage({ type, payload } satisfies ExtensionMessage<T>) as Promise<R>;
 }
 
-/**
- * 发送消息到指定 Tab 的 Content Script
- */
 export async function sendToTab<T = unknown, R = unknown>(
   tabId: number,
   type: MessageType,
   payload?: T
 ): Promise<R> {
-  const message: Message<T> = { type, payload, tabId };
-  return chrome.tabs.sendMessage(tabId, message);
+  return chrome.tabs.sendMessage(
+    tabId,
+    { type, payload, tabId } satisfies ExtensionMessage<T>
+  ) as Promise<R>;
 }
 
-/**
- * 发送消息到当前激活的 Tab
- */
 export async function sendToActiveTab<T = unknown, R = unknown>(
   type: MessageType,
   payload?: T
@@ -34,35 +26,43 @@ export async function sendToActiveTab<T = unknown, R = unknown>(
   if (!tab?.id) {
     throw new Error('No active tab found');
   }
+
   return sendToTab(tab.id, type, payload);
 }
 
-/**
- * 监听消息
- */
 export function onMessage<T = unknown>(
   callback: (
-    message: Message<T>,
+    message: ExtensionMessage<T>,
     sender: chrome.runtime.MessageSender,
     sendResponse: (response?: unknown) => void
   ) => boolean | void | Promise<unknown>
-): void {
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    const result = callback(message as Message<T>, sender, sendResponse);
-    
-    // 如果返回 Promise，自动处理异步响应
+): () => void {
+  const listener = (message: unknown, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => {
+    const result = callback(message as ExtensionMessage<T>, sender, sendResponse);
+
     if (result instanceof Promise) {
-      result.then(sendResponse).catch(console.error);
-      return true; // 保持消息通道开放
+      result
+        .then((value) => sendResponse(value))
+        .catch((error: unknown) => {
+          console.error('[Sharingan] Message handler failed:', error);
+          sendResponse({
+            success: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        });
+      return true;
     }
-    
+
     return result;
-  });
+  };
+
+  chrome.runtime.onMessage.addListener(listener);
+
+  return () => {
+    chrome.runtime.onMessage.removeListener(listener);
+  };
 }
 
-/**
- * 生成唯一 ID
- */
-export function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+export function generateId(prefix = 'id'): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }

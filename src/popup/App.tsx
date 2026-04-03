@@ -1,236 +1,119 @@
 import { useEffect, useState } from 'react';
-import { sendToBackground, onMessage } from '@/shared/messaging';
-import type { RecordingStatus, RecordingSession } from '@/shared/types';
+import { onMessage, sendToBackground } from '@/shared/messaging';
+import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/shared/types';
 
-interface RecordingState {
-  status: RecordingStatus;
-  session: RecordingSession | null;
-}
+const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
+  session: null,
+  phaseLabel: 'Phase 0 cleanup shell',
+};
 
 export default function App() {
-  const [state, setState] = useState<RecordingState>({
-    status: 'idle',
-    session: null,
-  });
+  const [snapshot, setSnapshot] = useState<SessionStatusSnapshot>(EMPTY_SNAPSHOT);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 获取初始状态
   useEffect(() => {
-    sendToBackground<undefined, RecordingState>('GET_RECORDING_DATA')
-      .then((response) => {
-        if (response) {
-          setState(response);
+    sendToBackground<undefined, SessionStatusSnapshot>('GET_SESSION_STATUS')
+      .then((data) => {
+        if (data) {
+          setSnapshot(data);
         }
       })
-      .catch(console.error);
+      .catch((reason) => {
+        console.error('[Sharingan] Failed to load popup snapshot:', reason);
+      });
 
-    // 监听状态更新
-    onMessage((message) => {
-      if (message.type === 'RECORDING_DATA') {
-        const payload = message.payload as RecordingState;
-        setState(payload);
+    const removeListener = onMessage<SessionStatusSnapshot>((message) => {
+      if (message.type === 'SESSION_STATUS' && message.payload) {
+        setSnapshot(message.payload);
       }
     });
+
+    return removeListener;
   }, []);
 
-  // 开始录制
-  const handleStart = async () => {
+  const session = snapshot.session;
+
+  async function handleStart(): Promise<void> {
+    setBusy(true);
+    setError(null);
+
     try {
-      setError(null);
-      const response = await sendToBackground<undefined, { success: boolean; error?: string }>(
-        'START_RECORDING'
+      const response = await sendToBackground<undefined, CommandResponse<SessionRecord>>(
+        'REQUEST_TARGET_SELECTION'
       );
-      
+
       if (!response.success) {
-        setError(response.error ?? '启动失败');
-      } else {
-        setState((prev) => ({ ...prev, status: 'selecting' }));
+        setError(response.error ?? '无法开始目标选择');
       }
-    } catch (err) {
-      setError('无法连接到页面，请刷新后重试');
-      console.error(err);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '无法连接到当前页面');
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
-  // 停止录制
-  const handleStop = async () => {
+  async function handleStop(): Promise<void> {
+    setBusy(true);
+    setError(null);
+
     try {
-      setError(null);
-      await sendToBackground('STOP_RECORDING');
-      setState({ status: 'idle', session: null });
-    } catch (err) {
-      setError('停止录制失败');
-      console.error(err);
+      await sendToBackground<undefined, CommandResponse>('STOP_SESSION');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '停止会话失败');
+    } finally {
+      setBusy(false);
     }
-  };
-
-  // 打开 DevTools
-  const handleOpenDevTools = () => {
-    chrome.tabs.create({
-      url: chrome.runtime.getURL('src/devtools/panel.html'),
-    });
-  };
+  }
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <header className="p-4 border-b border-gray-700">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center">
-            <svg
-              className="w-6 h-6 text-white"
-              fill="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
-              <circle cx="12" cy="12" r="3" />
-              <circle cx="12" cy="6" r="1.5" />
-              <circle cx="17" cy="15" r="1.5" />
-              <circle cx="7" cy="15" r="1.5" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-lg font-bold">Sharingan</h1>
-            <p className="text-xs text-gray-400">DOM 变化分析器</p>
-          </div>
+    <div className="popup-shell">
+      <header className="popup-header">
+        <div>
+          <p className="popup-eyebrow">Sharingan</p>
+          <h1>Cause Analyzer</h1>
         </div>
+        <span className={`popup-status popup-status-${session?.status ?? 'idle'}`}>
+          {session ? session.status : 'idle'}
+        </span>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 p-4 overflow-auto">
-        {/* Status */}
-        <div className="mb-4">
-          <div className="flex items-center gap-2 mb-2">
-            <div
-              className={`w-2 h-2 rounded-full ${
-                state.status === 'recording'
-                  ? 'bg-red-500 animate-pulse'
-                  : state.status === 'selecting'
-                  ? 'bg-yellow-500'
-                  : 'bg-gray-500'
-              }`}
-            />
-            <span className="text-sm">
-              {state.status === 'idle' && '等待开始'}
-              {state.status === 'selecting' && '请在页面上选择目标元素...'}
-              {state.status === 'recording' && '正在录制'}
-              {state.status === 'paused' && '已暂停'}
-            </span>
-          </div>
-        </div>
+      <section className="popup-card">
+        <h2>Current Phase</h2>
+        <p>{snapshot.phaseLabel}</p>
+      </section>
 
-        {/* Error */}
-        {error && (
-          <div className="mb-4 p-3 bg-red-900/30 border border-red-700 rounded-lg text-sm text-red-300">
-            {error}
-          </div>
+      <section className="popup-card">
+        <h2>Target Root</h2>
+        {session?.targetRootLabel ? (
+          <>
+            <strong>{session.targetRootLabel}</strong>
+            <code>{session.targetRootSelectorPreview}</code>
+          </>
+        ) : (
+          <p>No target root selected yet.</p>
         )}
+      </section>
 
-        {/* Recording Stats */}
-        {state.session && state.status === 'recording' && (
-          <div className="mb-4 p-4 bg-gray-800 rounded-lg">
-            <h3 className="text-sm font-medium mb-3">录制统计</h3>
-            <div className="grid grid-cols-3 gap-3">
-              <StatItem
-                label="事件"
-                value={state.session.events.length}
-                color="green"
-              />
-              <StatItem
-                label="DOM"
-                value={state.session.domChanges.length}
-                color="blue"
-              />
-              <StatItem
-                label="样式"
-                value={state.session.styleChanges.length}
-                color="purple"
-              />
-            </div>
-            {state.session.targetSelector && (
-              <div className="mt-3 pt-3 border-t border-gray-700">
-                <p className="text-xs text-gray-400 mb-1">监控目标</p>
-                <code className="text-xs text-green-400 break-all">
-                  {state.session.targetSelector}
-                </code>
-              </div>
-            )}
-          </div>
-        )}
+      <section className="popup-card">
+        <h2>Recorder Direction</h2>
+        <ul>
+          <li>Main World recorder</li>
+          <li>Append-only session logs</li>
+          <li>Timeline-first DevTools panel</li>
+        </ul>
+      </section>
 
-        {/* Instructions */}
-        {state.status === 'idle' && (
-          <div className="p-4 bg-gray-800 rounded-lg">
-            <h3 className="text-sm font-medium mb-2">使用说明</h3>
-            <ol className="text-xs text-gray-400 space-y-2">
-              <li>1. 点击"开始录制"按钮</li>
-              <li>2. 在页面上选择要监控的元素</li>
-              <li>3. 与页面交互，触发 DOM 变化</li>
-              <li>4. 停止录制后查看分析结果</li>
-            </ol>
-          </div>
-        )}
-      </main>
+      {error ? <div className="popup-error">{error}</div> : null}
 
-      {/* Footer / Actions */}
-      <footer className="p-4 border-t border-gray-700">
-        <div className="flex gap-2">
-          {state.status === 'idle' ? (
-            <button
-              onClick={handleStart}
-              className="flex-1 py-2.5 px-4 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-colors"
-            >
-              开始录制
-            </button>
-          ) : (
-            <button
-              onClick={handleStop}
-              className="flex-1 py-2.5 px-4 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg transition-colors"
-            >
-              停止录制
-            </button>
-          )}
-          <button
-            onClick={handleOpenDevTools}
-            className="py-2.5 px-4 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-lg transition-colors"
-            title="打开详细分析面板"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-              />
-            </svg>
-          </button>
-        </div>
+      <footer className="popup-actions">
+        <button className="popup-button popup-button-primary" onClick={handleStart} disabled={busy}>
+          {busy ? 'Working...' : 'Choose Target Root'}
+        </button>
+        <button className="popup-button" onClick={handleStop} disabled={busy}>
+          Stop Session
+        </button>
       </footer>
-    </div>
-  );
-}
-
-/** 统计项组件 */
-function StatItem({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number;
-  color: 'blue' | 'purple' | 'green' | 'yellow';
-}) {
-  const colorClasses = {
-    blue: 'text-blue-400',
-    purple: 'text-purple-400',
-    green: 'text-green-400',
-    yellow: 'text-yellow-400',
-  };
-
-  return (
-    <div className="flex flex-col">
-      <span className="text-xs text-gray-400">{label}</span>
-      <span className={`text-lg font-bold ${colorClasses[color]}`}>{value}</span>
     </div>
   );
 }

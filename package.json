@@ -1,7 +1,7 @@
 {
   "name": "sharingan",
   "version": "0.1.0",
-  "description": "Chrome extension for DOM change analysis and code generation",
+  "description": "Chrome extension for event to DOM/CSS causality analysis",
   "type": "module",
   "scripts": {
     "dev": "vite",
