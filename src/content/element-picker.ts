@@ -1,5 +1,10 @@
 import type { RootSelectionPayload } from '@/shared/types';
 
+export interface PickedElement {
+  element: Element;
+  selection: RootSelectionPayload;
+}
+
 function formatElementLabel(element: Element): string {
   let label = element.tagName.toLowerCase();
 
@@ -47,7 +52,7 @@ export class ElementPicker {
   private overlay: HTMLDivElement | null = null;
   private tooltip: HTMLDivElement | null = null;
   private currentElement: Element | null = null;
-  private pickCallback: ((selection: RootSelectionPayload) => void) | null = null;
+  private pickCallback: ((result: PickedElement) => void) | null = null;
   private previousCursor = '';
 
   private readonly handleMouseMove: (event: MouseEvent) => void;
@@ -60,7 +65,7 @@ export class ElementPicker {
     this.handleKeyDown = this.onKeyDown.bind(this);
   }
 
-  onPick(callback: (selection: RootSelectionPayload) => void): void {
+  onPick(callback: (result: PickedElement) => void): void {
     this.pickCallback = callback;
   }
 
@@ -166,8 +171,11 @@ export class ElementPicker {
     }
 
     this.pickCallback({
-      label: formatElementLabel(this.currentElement),
-      selectorPreview: buildSelectorPreview(this.currentElement),
+      element: this.currentElement,
+      selection: {
+        label: formatElementLabel(this.currentElement),
+        selectorPreview: buildSelectorPreview(this.currentElement),
+      },
     });
   }
 

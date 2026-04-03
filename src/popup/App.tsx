@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { onMessage, sendToBackground } from '@/shared/messaging';
+import { buildSessionViewModel } from '@/shared/session-view';
 import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Phase 0 cleanup shell',
+  phaseLabel: 'Milestone 1 capture skeleton',
+  recorder: {
+    bootstrapped: false,
+    observedRootCount: 0,
+    observedNodeCount: 0,
+  },
 };
 
 export default function App() {
@@ -33,6 +39,7 @@ export default function App() {
   }, []);
 
   const session = snapshot.session;
+  const view = buildSessionViewModel(snapshot);
 
   async function handleStart(): Promise<void> {
     setBusy(true);
@@ -44,10 +51,10 @@ export default function App() {
       );
 
       if (!response.success) {
-        setError(response.error ?? '无法开始目标选择');
+        setError(response.error ?? 'Unable to start target selection.');
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '无法连接到当前页面');
+      setError(reason instanceof Error ? reason.message : 'Unable to connect to the current page.');
     } finally {
       setBusy(false);
     }
@@ -60,7 +67,7 @@ export default function App() {
     try {
       await sendToBackground<undefined, CommandResponse>('STOP_SESSION');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '停止会话失败');
+      setError(reason instanceof Error ? reason.message : 'Failed to stop the current session.');
     } finally {
       setBusy(false);
     }
@@ -69,26 +76,42 @@ export default function App() {
   return (
     <div className="popup-shell">
       <header className="popup-header">
-        <div>
+        <div className="popup-title-block">
           <p className="popup-eyebrow">Sharingan</p>
-          <h1>Cause Analyzer</h1>
+          <h1>Capture Scope</h1>
+          <p className="popup-subtitle">{view.stageDescription}</p>
         </div>
-        <span className={`popup-status popup-status-${session?.status ?? 'idle'}`}>
-          {session ? session.status : 'idle'}
+        <span className={`popup-status popup-status-${view.stageTone}`}>
+          {view.stageLabel}
         </span>
       </header>
 
-      <section className="popup-card">
-        <h2>Current Phase</h2>
-        <p>{snapshot.phaseLabel}</p>
+      <section className="popup-summary-band">
+        <div>
+          <span className="popup-summary-label">Recorder</span>
+          <strong>{view.recorderLabel}</strong>
+        </div>
+        <div>
+          <span className="popup-summary-label">Scope</span>
+          <strong>{view.scopeLabel}</strong>
+        </div>
+      </section>
+
+      <section className="popup-metric-grid">
+        {view.metrics.map((metric) => (
+          <article key={metric.label} className="popup-metric-card">
+            <span>{metric.label}</span>
+            <strong>{metric.value}</strong>
+          </article>
+        ))}
       </section>
 
       <section className="popup-card">
         <h2>Target Root</h2>
         {session?.targetRootLabel ? (
           <>
-            <strong>{session.targetRootLabel}</strong>
-            <code>{session.targetRootSelectorPreview}</code>
+            <strong>{view.targetLabel}</strong>
+            <code>{view.selectorPreview}</code>
           </>
         ) : (
           <p>No target root selected yet.</p>
@@ -96,12 +119,32 @@ export default function App() {
       </section>
 
       <section className="popup-card">
-        <h2>Recorder Direction</h2>
-        <ul>
-          <li>Main World recorder</li>
-          <li>Append-only session logs</li>
-          <li>Timeline-first DevTools panel</li>
-        </ul>
+        <h2>Capture Pipeline</h2>
+        <div className="popup-step-list">
+          {view.pipeline.map((step) => (
+            <div key={step.label} className={`popup-step popup-step-${step.status}`}>
+              <div className="popup-step-marker" />
+              <div>
+                <strong>{step.label}</strong>
+                <p>{step.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="popup-card">
+        <h2>Session Context</h2>
+        <div className="popup-context-grid">
+          <div>
+            <span>Status</span>
+            <strong>{session?.status ?? 'idle'}</strong>
+          </div>
+          <div>
+            <span>Phase</span>
+            <strong>{snapshot.phaseLabel}</strong>
+          </div>
+        </div>
       </section>
 
       {error ? <div className="popup-error">{error}</div> : null}

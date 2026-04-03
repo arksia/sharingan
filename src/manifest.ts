@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: 'Sharingan',
   version: '0.1.0',
-  description: '事件到 DOM/CSS 变化的因果分析工具',
+  description: 'Causality analyzer for event-driven DOM and CSS changes',
   icons: {
     16: 'icons/icon16.png',
     48: 'icons/icon48.png',
@@ -16,7 +16,7 @@ export default defineManifest({
       16: 'icons/icon16.png',
       48: 'icons/icon48.png',
     },
-    default_title: 'Sharingan - 因果分析器',
+    default_title: 'Sharingan - Cause Analyzer',
   },
   background: {
     service_worker: 'src/background/index.ts',

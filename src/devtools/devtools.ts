@@ -1,4 +1,4 @@
-// 创建 DevTools Panel
+// Create the DevTools panel entry.
 chrome.devtools.panels.create(
   'Sharingan',
   'icons/icon48.png',

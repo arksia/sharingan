@@ -1,7 +1,11 @@
 import { onMessage, sendToTab } from '@/shared/messaging';
+import { createObservedRootRecords } from './recording';
+import { installMainWorldRecorder } from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
+  RecorderObservedRootsPayload,
+  RootCaptureActivationPayload,
   RootSelectionPayload,
   SessionRecord,
   SessionStatusSnapshot,
@@ -25,6 +29,15 @@ async function broadcastStatus(): Promise<void> {
     });
 }
 
+async function ensureMainWorldRecorder(tabId: number): Promise<void> {
+  // Main World access is required for real DOM targets and shadow roots.
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    func: installMainWorldRecorder,
+  });
+}
+
 console.info('[Sharingan] Background shell loaded');
 
 onMessage(async (message) => {
@@ -32,7 +45,10 @@ onMessage(async (message) => {
     case 'REQUEST_TARGET_SELECTION': {
       const tabId = await getActiveTabId();
       if (!tabId) {
-        return { success: false, error: '找不到当前活动标签页' } satisfies CommandResponse;
+        return {
+          success: false,
+          error: 'No active tab found.',
+        } satisfies CommandResponse;
       }
 
       const session = await sessionStore.beginSelection(tabId);
@@ -43,7 +59,7 @@ onMessage(async (message) => {
         await sessionStore.stopCurrent();
         return {
           success: false,
-          error: error instanceof Error ? error.message : '请刷新页面后重试',
+          error: error instanceof Error ? error.message : 'Refresh the page and try again.',
         } satisfies CommandResponse;
       }
 
@@ -56,9 +72,39 @@ onMessage(async (message) => {
     }
 
     case 'TARGET_SELECTED': {
-      const session = await sessionStore.setSelectedRoot(message.payload as RootSelectionPayload);
+      const selection = message.payload as RootSelectionPayload;
+      if (!selection.activationToken) {
+        return {
+          success: false,
+          error: 'Selected root is missing an activation token.',
+        } satisfies CommandResponse;
+      }
+
+      const session = await sessionStore.setSelectedRoot(selection);
       if (!session) {
-        return { success: false, error: '当前没有待选择的会话' } satisfies CommandResponse;
+        return {
+          success: false,
+          error: 'No pending selection session found.',
+        } satisfies CommandResponse;
+      }
+
+      try {
+        // Install the page listener before activating the selected element.
+        await ensureMainWorldRecorder(session.tabId);
+        await sendToTab<RootCaptureActivationPayload>(session.tabId, 'ACTIVATE_ROOT_CAPTURE', {
+          activationToken: selection.activationToken,
+        });
+      } catch (error) {
+        await sessionStore.stopCurrent();
+        await broadcastStatus();
+
+        return {
+          success: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Failed to inject the recorder into the target page.',
+        } satisfies CommandResponse;
       }
 
       await broadcastStatus();
@@ -67,6 +113,33 @@ onMessage(async (message) => {
         success: true,
         session,
       } satisfies CommandResponse<SessionRecord>;
+    }
+
+    case 'RECORDER_READY': {
+      await sessionStore.markRecorderBootstrapped();
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_OBSERVED_ROOTS': {
+      const payload = message.payload as RecorderObservedRootsPayload;
+      const session = await sessionStore.getCurrent();
+      if (!session || payload.observedRoots.length === 0) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      // Normalize page-side drafts before persisting them.
+      await sessionStore.appendObservedRoots(
+        createObservedRootRecords(session.sessionId, payload.observedRoots)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
     }
 
     case 'STOP_SESSION': {

@@ -19,11 +19,39 @@ export interface SessionRecord {
 export interface SessionStatusSnapshot {
   session: SessionRecord | null;
   phaseLabel: string;
+  recorder: RecorderSummary;
 }
 
 export interface RootSelectionPayload {
   label: string;
   selectorPreview: string;
+  activationToken?: string;
+}
+
+export interface RecorderSummary {
+  bootstrapped: boolean;
+  observedRootCount: number;
+  observedNodeCount: number;
+}
+
+export type ObservedRootKind = 'selected-root' | 'shadow-root';
+
+export interface ObservedRootDraft {
+  kind: ObservedRootKind;
+  label: string;
+  nodeCount: number;
+  rootNodeKey: string;
+  hostNodeKey?: string;
+}
+
+export interface ObservedRootRecord {
+  rootId: string;
+  sessionId: string;
+  kind: ObservedRootKind;
+  rootNodeId: string;
+  hostNodeId?: string;
+  label: string;
+  nodeCount: number;
 }
 
 export interface RootEventRecord {
@@ -102,9 +130,25 @@ export type MessageType =
   | 'ENTER_TARGET_SELECTION'
   | 'EXIT_TARGET_SELECTION'
   | 'TARGET_SELECTED'
+  | 'ACTIVATE_ROOT_CAPTURE'
+  | 'RECORDER_READY'
+  | 'RECORDER_OBSERVED_ROOTS'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';
+
+export interface RootCaptureActivationPayload {
+  activationToken: string;
+}
+
+export interface RecorderReadyPayload {
+  activationToken: string;
+}
+
+export interface RecorderObservedRootsPayload {
+  activationToken: string;
+  observedRoots: ObservedRootDraft[];
+}
 
 export interface ExtensionMessage<T = unknown> {
   type: MessageType;
