@@ -10,6 +10,9 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     bootstrapped: false,
     observedRootCount: 0,
     observedNodeCount: 0,
+    rootEventCount: 0,
+    contextCount: 0,
+    recentRootEvents: [],
   },
 };
 
@@ -38,6 +41,7 @@ export default function PanelApp() {
 
   const { session } = snapshot;
   const view = buildSessionViewModel(snapshot);
+  const latestRootEvent = view.recentRootEvents[0] ?? null;
 
   return (
     <div className="panel-shell">
@@ -59,7 +63,7 @@ export default function PanelApp() {
         <section className="panel-column">
           <div className="column-header">
             <h2>Session</h2>
-            <span className="column-meta">Capture scope</span>
+            <span className="column-meta">Scope and entry events</span>
           </div>
           <div className="panel-card panel-card-highlight">
             <span className="card-label">Target Root</span>
@@ -70,6 +74,27 @@ export default function PanelApp() {
             <span className="card-label">Recorder State</span>
             <strong>{view.recorderLabel}</strong>
             <p>{view.scopeLabel}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">Recent Root Events</span>
+            <div className="timeline-list">
+              {view.recentRootEvents.length > 0 ? (
+                view.recentRootEvents.map((event) => (
+                  <div key={event.eventId} className="timeline-item">
+                    <div className="timeline-item-header">
+                      <span className="timeline-type">{event.type}</span>
+                      <time className="timeline-time">{event.timeLabel}</time>
+                    </div>
+                    <strong className="timeline-target">{event.targetLabel}</strong>
+                  </div>
+                ))
+              ) : (
+                <div className="timeline-empty">
+                  <strong>No root events yet</strong>
+                  <p>Interact with the selected scope to seed the first event timeline entry.</p>
+                </div>
+              )}
+            </div>
           </div>
           <div className="panel-card">
             <span className="card-label">Pipeline</span>
@@ -89,8 +114,8 @@ export default function PanelApp() {
 
         <section className="panel-column panel-column-wide">
           <div className="column-header">
-            <h2>Observed Scope</h2>
-            <span className="column-meta">Current snapshot</span>
+            <h2>Timeline Summary</h2>
+            <span className="column-meta">Persisted recorder state</span>
           </div>
           <div className="metric-strip">
             {view.metrics.map((metric) => (
@@ -108,6 +133,27 @@ export default function PanelApp() {
             <p>{view.stageDescription}</p>
           </div>
           <div className="panel-card">
+            <span className="card-label">Latest Root Event</span>
+            {latestRootEvent ? (
+              <div className="details-table">
+                <div className="details-row">
+                  <span>Event Type</span>
+                  <strong>{latestRootEvent.type}</strong>
+                </div>
+                <div className="details-row">
+                  <span>Target Label</span>
+                  <strong>{latestRootEvent.targetLabel}</strong>
+                </div>
+                <div className="details-row">
+                  <span>Timestamp</span>
+                  <strong>{latestRootEvent.timeLabel}</strong>
+                </div>
+              </div>
+            ) : (
+              <p>No root event has been persisted yet.</p>
+            )}
+          </div>
+          <div className="panel-card">
             <span className="card-label">Coverage</span>
             <div className="details-table">
               <div className="details-row">
@@ -120,7 +166,7 @@ export default function PanelApp() {
               </div>
               <div className="details-row">
                 <span>Persistence Model</span>
-                <strong>Append-only session summary</strong>
+                <strong>Append-only timeline summary</strong>
               </div>
               <div className="details-row">
                 <span>Recorder World</span>
@@ -145,15 +191,21 @@ export default function PanelApp() {
 
         <section className="panel-column">
           <div className="column-header">
-            <h2>Readiness</h2>
-            <span className="column-meta">What to inspect next</span>
+            <h2>Checks</h2>
+            <span className="column-meta">Read this state quickly</span>
           </div>
           <div className="panel-card">
-            <span className="card-label">Why this layout</span>
-            <p>
-              The panel prioritizes cause visibility: which root was selected, whether the recorder is
-              alive, what scope is actually observed, and what has been persisted so far.
-            </p>
+            <span className="card-label">Signal to confirm</span>
+            <div className="notes-list">
+              <div className="note-item note-item-positive">
+                <strong>Event landed</strong>
+                <p>A recent root event should appear on the left and increment the timeline metrics.</p>
+              </div>
+              <div className="note-item">
+                <strong>Context paired</strong>
+                <p>Context count should track root events because each event seeds one event-sync context.</p>
+              </div>
+            </div>
           </div>
           <div className="panel-card">
             <span className="card-label">Immediate checks</span>
@@ -167,21 +219,21 @@ export default function PanelApp() {
                 <p>Observed roots greater than 1 means nested open shadow DOM has been included.</p>
               </div>
               <div className="note-item">
-                <strong>Recorder injection</strong>
-                <p>If the recorder stays pending, reload the page and retry selection.</p>
+                <strong>Root event flow</strong>
+                <p>If counts stay at zero after interaction, confirm the click happened inside the selected scope.</p>
               </div>
             </div>
           </div>
           <div className="panel-card">
-            <span className="card-label">Upcoming inspectors</span>
+            <span className="card-label">Current limits</span>
             <div className="notes-list">
               <div className="note-item">
-                <strong>Event timeline</strong>
-                <p>Root event capture will anchor later causality chains.</p>
+                <strong>Included now</strong>
+                <p>Root events, event-sync contexts, and timeline summary are available for the selected scope.</p>
               </div>
               <div className="note-item">
-                <strong>Node evidence</strong>
-                <p>DOM tree, node identity, and mutation records will become drill-down views.</p>
+                <strong>Next milestones</strong>
+                <p>Async propagation, mutation attribution, and style causality will layer onto this timeline later.</p>
               </div>
             </div>
           </div>

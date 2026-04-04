@@ -10,6 +10,9 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     bootstrapped: false,
     observedRootCount: 0,
     observedNodeCount: 0,
+    rootEventCount: 0,
+    contextCount: 0,
+    recentRootEvents: [],
   },
 };
 

@@ -49,11 +49,6 @@ function forwardRecorderMessage(event: MessageEvent): void {
     return;
   }
 
-  // Ignore stale messages from older selections.
-  if (event.data.payload.activationToken !== selectedRoot?.selection.activationToken) {
-    return;
-  }
-
   sendToBackground(event.data.type, event.data.payload).catch((error) => {
     console.error('[Sharingan] Failed to forward recorder message:', error);
   });

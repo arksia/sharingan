@@ -14,6 +14,13 @@ export interface SessionPipelineStep {
   status: SessionStepStatus;
 }
 
+export interface SessionRecentRootEvent {
+  eventId: string;
+  type: string;
+  targetLabel: string;
+  timeLabel: string;
+}
+
 export interface SessionViewModel {
   stageLabel: string;
   stageTone: SessionTone;
@@ -24,6 +31,7 @@ export interface SessionViewModel {
   recorderLabel: string;
   metrics: SessionMetric[];
   pipeline: SessionPipelineStep[];
+  recentRootEvents: SessionRecentRootEvent[];
 }
 
 function formatScopeLabel(observedRootCount: number, hasSelection: boolean): string {
@@ -39,9 +47,21 @@ function formatScopeLabel(observedRootCount: number, hasSelection: boolean): str
   return `1 target + ${shadowRootCount} shadow root${shadowRootCount === 1 ? '' : 's'}`;
 }
 
+function formatTimeLabel(timestamp: number): string {
+  return new Date(timestamp).toISOString().slice(11, 23);
+}
+
 export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionViewModel {
   const { session, recorder } = snapshot;
   const hasSelection = Boolean(session?.targetRootLabel);
+  const rootEventCount = recorder.rootEventCount ?? 0;
+  const contextCount = recorder.contextCount ?? 0;
+  const recentRootEvents = (recorder.recentRootEvents ?? []).map((event) => ({
+    eventId: event.eventId,
+    type: event.type,
+    targetLabel: event.targetLabel,
+    timeLabel: formatTimeLabel(event.timestamp),
+  }));
 
   let stageLabel = 'Idle';
   let stageTone: SessionTone = 'muted';
@@ -59,6 +79,10 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
     stageLabel = 'Recorder Ready';
     stageTone = 'pending';
     stageDescription = 'Recorder is active and waiting for the first observed scope batch.';
+  } else if (session?.status === 'recording' && rootEventCount > 0) {
+    stageLabel = 'Capturing Timeline';
+    stageTone = 'positive';
+    stageDescription = 'Root events and their initial execution contexts are being persisted.';
   } else if (session?.status === 'recording') {
     stageLabel = 'Capturing Scope';
     stageTone = 'positive';
@@ -100,15 +124,15 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
             : 'pending',
     },
     {
-      label: 'Persist Session',
+      label: 'Persist Timeline',
       detail:
-        recorder.observedNodeCount > 0
-          ? `${recorder.observedNodeCount} nodes are stored in the current snapshot summary.`
-          : 'Append-only summary is waiting for the first persisted nodes.',
+        rootEventCount > 0 || contextCount > 0
+          ? `${rootEventCount} root events and ${contextCount} contexts are stored in the session summary.`
+          : 'Timeline summary is waiting for the first persisted root event.',
       status:
-        recorder.observedNodeCount > 0
+        rootEventCount > 0 && contextCount > 0
           ? 'done'
-          : session?.status === 'recording'
+          : recorder.observedNodeCount > 0
             ? 'active'
             : 'pending',
     },
@@ -126,7 +150,10 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
     metrics: [
       { label: 'Observed Roots', value: String(recorder.observedRootCount) },
       { label: 'Observed Nodes', value: String(recorder.observedNodeCount) },
+      { label: 'Root Events', value: String(rootEventCount) },
+      { label: 'Contexts', value: String(contextCount) },
     ],
     pipeline,
+    recentRootEvents,
   };
 }

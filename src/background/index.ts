@@ -1,10 +1,15 @@
 import { onMessage, sendToTab } from '@/shared/messaging';
-import { createObservedRootRecords } from './recording';
+import {
+  createExecutionContextRecords,
+  createObservedRootRecords,
+  createRootEventRecords,
+} from './recording';
 import { installMainWorldRecorder } from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
   RecorderObservedRootsPayload,
+  RecorderRootEventsPayload,
   RootCaptureActivationPayload,
   RootSelectionPayload,
   SessionRecord,
@@ -36,6 +41,18 @@ async function ensureMainWorldRecorder(tabId: number): Promise<void> {
     world: 'MAIN',
     func: installMainWorldRecorder,
   });
+}
+
+function hasMatchingActivationToken(
+  session: SessionRecord | null,
+  activationToken: string | undefined
+): session is SessionRecord {
+  return (
+    !!session &&
+    session.status === 'recording' &&
+    !!activationToken &&
+    session.activationToken === activationToken
+  );
 }
 
 console.info('[Sharingan] Background shell loaded');
@@ -116,7 +133,9 @@ onMessage(async (message) => {
     }
 
     case 'RECORDER_READY': {
-      await sessionStore.markRecorderBootstrapped();
+      await sessionStore.markRecorderBootstrapped(
+        (message.payload as RootCaptureActivationPayload | undefined)?.activationToken
+      );
       await broadcastStatus();
 
       return {
@@ -127,13 +146,36 @@ onMessage(async (message) => {
     case 'RECORDER_OBSERVED_ROOTS': {
       const payload = message.payload as RecorderObservedRootsPayload;
       const session = await sessionStore.getCurrent();
-      if (!session || payload.observedRoots.length === 0) {
+      if (!hasMatchingActivationToken(session, payload.activationToken) || payload.observedRoots.length === 0) {
         return { success: true } satisfies CommandResponse;
       }
 
       // Normalize page-side drafts before persisting them.
       await sessionStore.appendObservedRoots(
         createObservedRootRecords(session.sessionId, payload.observedRoots)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_ROOT_EVENTS': {
+      const payload = message.payload as RecorderRootEventsPayload;
+      const session = await sessionStore.getCurrent();
+      if (
+        !hasMatchingActivationToken(session, payload.activationToken) ||
+        (payload.rootEvents.length === 0 && payload.contexts.length === 0)
+      ) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendRootEvents(
+        createRootEventRecords(session.sessionId, payload.rootEvents)
+      );
+      await sessionStore.appendExecutionContexts(
+        createExecutionContextRecords(session.sessionId, payload.contexts)
       );
       await broadcastStatus();
 

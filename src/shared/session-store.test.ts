@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionStore, type SessionStoreAdapter } from './session-store';
-import type { ObservedRootRecord } from './types';
+import type {
+  ExecutionContextRecord,
+  ObservedRootRecord,
+  RootEventRecord,
+} from './types';
 
 class MemoryAdapter implements SessionStoreAdapter {
   private readonly data = new Map<string, unknown>();
@@ -16,6 +20,16 @@ class MemoryAdapter implements SessionStoreAdapter {
   async remove(key: string): Promise<void> {
     this.data.delete(key);
   }
+}
+
+function createDeferred() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe('createSessionStore', () => {
@@ -82,5 +96,381 @@ describe('createSessionStore', () => {
     const stoppedSnapshot = await reloadedStore.getSnapshot();
     expect(stoppedSnapshot.session?.status).toBe('stopped');
     expect(stoppedSnapshot.recorder.observedRootCount).toBe(2);
+  });
+
+  it('tracks root event and execution context metrics in the recorder summary', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 200;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(7);
+    await store.setSelectedRoot({
+      label: 'section#panel',
+      selectorPreview: 'body > section#panel',
+      activationToken: 'token-2',
+    });
+    await store.markRecorderBootstrapped();
+
+    const rootEvents: RootEventRecord[] = [
+      {
+        eventId: 'event-1',
+        sessionId: session.sessionId,
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-1',
+        targetLabel: 'button#save',
+      },
+      {
+        eventId: 'event-2',
+        sessionId: session.sessionId,
+        type: 'input',
+        timestamp: now + 1,
+        targetNodeId: 'node-2',
+        targetLabel: 'input#name',
+      },
+    ];
+
+    const contexts: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-1',
+        sessionId: session.sessionId,
+        rootEventId: rootEvents[0].eventId,
+        kind: 'event-sync',
+        startedAt: now,
+      },
+    ];
+
+    await store.appendRootEvents(rootEvents);
+    await store.appendExecutionContexts(contexts);
+
+    const snapshot = await store.getSnapshot();
+    const recorder = snapshot.recorder;
+
+    expect(recorder.rootEventCount).toBe(rootEvents.length);
+    expect(recorder.contextCount).toBe(contexts.length);
+    expect(recorder.recentRootEvents).toBeDefined();
+    expect(recorder.recentRootEvents?.[0]).toMatchObject({
+      type: 'input',
+      targetLabel: 'input#name',
+    });
+  });
+
+  it('rejects root event and context appends when session is stale or mismatched', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 300;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(9);
+    await store.setSelectedRoot({
+      label: 'section#root',
+      selectorPreview: 'body > section#root',
+      activationToken: 'token-3',
+    });
+    await store.markRecorderBootstrapped();
+
+    const rootEvents: RootEventRecord[] = [
+      {
+        eventId: 'event-9',
+        sessionId: 'session-999',
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-9',
+        targetLabel: 'button#noop',
+      },
+    ];
+
+    const contexts: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-9',
+        sessionId: 'session-999',
+        rootEventId: 'event-9',
+        kind: 'event-sync',
+        startedAt: now,
+      },
+    ];
+
+    await store.appendRootEvents(rootEvents);
+    await store.appendExecutionContexts(contexts);
+
+    const mismatchSnapshot = await store.getSnapshot();
+    expect(mismatchSnapshot.recorder.rootEventCount).toBe(0);
+    expect(mismatchSnapshot.recorder.contextCount).toBe(0);
+
+    await store.stopCurrent();
+
+    const stoppedRootEvents: RootEventRecord[] = [
+      {
+        eventId: 'event-10',
+        sessionId: session.sessionId,
+        type: 'click',
+        timestamp: now + 1,
+        targetNodeId: 'node-10',
+        targetLabel: 'button#stop',
+      },
+    ];
+
+    const stoppedContexts: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-10',
+        sessionId: session.sessionId,
+        rootEventId: 'event-10',
+        kind: 'event-sync',
+        startedAt: now + 1,
+      },
+    ];
+
+    await store.appendRootEvents(stoppedRootEvents);
+    await store.appendExecutionContexts(stoppedContexts);
+
+    const stoppedSnapshot = await store.getSnapshot();
+    expect(stoppedSnapshot.recorder.rootEventCount).toBe(0);
+    expect(stoppedSnapshot.recorder.contextCount).toBe(0);
+  });
+
+  it('rejects observed root appends when session is stale or mismatched', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 320;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(10);
+    await store.setSelectedRoot({
+      label: 'section#root',
+      selectorPreview: 'body > section#root',
+      activationToken: 'token-5',
+    });
+    await store.markRecorderBootstrapped();
+
+    const observedRoots: ObservedRootRecord[] = [
+      {
+        rootId: 'root-9',
+        sessionId: 'session-999',
+        kind: 'selected-root',
+        rootNodeId: 'node-9',
+        label: 'section#noop',
+        nodeCount: 2,
+      },
+    ];
+
+    await store.appendObservedRoots(observedRoots);
+
+    const mismatchSnapshot = await store.getSnapshot();
+    expect(mismatchSnapshot.recorder.observedRootCount).toBe(0);
+    expect(mismatchSnapshot.recorder.observedNodeCount).toBe(0);
+
+    await store.stopCurrent();
+
+    const stoppedRoots: ObservedRootRecord[] = [
+      {
+        rootId: 'root-10',
+        sessionId: session.sessionId,
+        kind: 'selected-root',
+        rootNodeId: 'node-10',
+        label: 'section#stop',
+        nodeCount: 3,
+      },
+    ];
+
+    await store.appendObservedRoots(stoppedRoots);
+
+    const stoppedSnapshot = await store.getSnapshot();
+    expect(stoppedSnapshot.recorder.observedRootCount).toBe(0);
+    expect(stoppedSnapshot.recorder.observedNodeCount).toBe(0);
+  });
+
+  it('serializes recorder summary updates to avoid clobbering', async () => {
+    const summaryKey = 'sharingan.current-recorder-summary';
+    const adapter = new MemoryAdapter();
+    const gate = createDeferred();
+    let summarySetCalls = 0;
+    let gateEnabled = false;
+
+    const originalSet = adapter.set.bind(adapter);
+    adapter.set = async (key: string, value: unknown) => {
+      if (key === summaryKey && gateEnabled) {
+        summarySetCalls += 1;
+        if (summarySetCalls === 1) {
+          await gate.promise;
+        }
+      }
+      await originalSet(key, value);
+    };
+
+    let now = 400;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(11);
+    await store.setSelectedRoot({
+      label: 'section#timeline',
+      selectorPreview: 'body > section#timeline',
+      activationToken: 'token-4',
+    });
+    await store.markRecorderBootstrapped();
+    gateEnabled = true;
+
+    const rootEvents: RootEventRecord[] = [
+      {
+        eventId: 'event-20',
+        sessionId: session.sessionId,
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-20',
+        targetLabel: 'button#save',
+      },
+    ];
+
+    const contexts: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-20',
+        sessionId: session.sessionId,
+        rootEventId: 'event-20',
+        kind: 'event-sync',
+        startedAt: now,
+      },
+    ];
+
+    const rootPromise = store.appendRootEvents(rootEvents);
+    const contextPromise = store.appendExecutionContexts(contexts);
+
+    await Promise.resolve();
+    gate.resolve();
+
+    await Promise.all([rootPromise, contextPromise]);
+
+    const snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.rootEventCount).toBe(1);
+    expect(snapshot.recorder.contextCount).toBe(1);
+  });
+
+  it('avoids rollover summary clobbering from prior queued writes', async () => {
+    const summaryKey = 'sharingan.current-recorder-summary';
+    const adapter = new MemoryAdapter();
+    const gate = createDeferred();
+    let gateEnabled = false;
+
+    const originalSet = adapter.set.bind(adapter);
+    adapter.set = async (key: string, value: unknown) => {
+      if (key === summaryKey && gateEnabled) {
+        await gate.promise;
+      }
+      await originalSet(key, value);
+    };
+
+    let now = 500;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const sessionA = await store.beginSelection(20);
+    await store.setSelectedRoot({
+      label: 'section#a',
+      selectorPreview: 'body > section#a',
+      activationToken: 'token-6',
+    });
+    await store.markRecorderBootstrapped();
+
+    gateEnabled = true;
+    const appendPromise = store.appendRootEvents([
+      {
+        eventId: 'event-a',
+        sessionId: sessionA.sessionId,
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-a',
+        targetLabel: 'button#a',
+      },
+    ]);
+
+    await Promise.resolve();
+
+    const beginPromise = store.beginSelection(21);
+
+    gate.resolve();
+    await appendPromise;
+    const sessionB = await beginPromise;
+
+    const snapshot = await store.getSnapshot();
+    expect(snapshot.session?.sessionId).toBe(sessionB.sessionId);
+    expect(snapshot.recorder.rootEventCount).toBe(0);
+    expect(snapshot.recorder.observedRootCount).toBe(0);
+  });
+
+  it('rejects stale selection completion for a stopped session', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 600;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(30);
+    await store.stopCurrent();
+
+    const selected = await store.setSelectedRoot({
+      label: 'section#noop',
+      selectorPreview: 'body > section#noop',
+      activationToken: 'token-7',
+    });
+
+    expect(selected).toBeNull();
+
+    const snapshot = await store.getSnapshot();
+    expect(snapshot.session?.status).toBe('stopped');
+    expect(snapshot.session?.sessionId).toBe(session.sessionId);
+  });
+
+  it('only marks recorder bootstrapped for the active recording session', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 700;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(40);
+    await store.markRecorderBootstrapped();
+
+    let snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.bootstrapped).toBe(false);
+
+    await store.setSelectedRoot({
+      label: 'section#ready',
+      selectorPreview: 'body > section#ready',
+      activationToken: 'token-8',
+    });
+
+    await store.markRecorderBootstrapped('wrong-token');
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.bootstrapped).toBe(false);
+
+    await store.markRecorderBootstrapped('token-8');
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.bootstrapped).toBe(true);
   });
 });

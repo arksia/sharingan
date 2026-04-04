@@ -10,6 +10,7 @@ export interface SessionRecord {
   status: SessionStatus;
   startedAt: Timestamp;
   stoppedAt?: Timestamp;
+  activationToken?: string;
   targetRootNodeId?: string;
   targetRootLabel?: string;
   targetRootSelectorPreview?: string;
@@ -32,6 +33,38 @@ export interface RecorderSummary {
   bootstrapped: boolean;
   observedRootCount: number;
   observedNodeCount: number;
+  rootEventCount?: number;
+  contextCount?: number;
+  recentRootEvents?: RecorderTimelineSummaryItem[];
+}
+
+export interface RootEventDraft {
+  eventId: string;
+  type: string;
+  timestamp: number;
+  targetNodeKey: string;
+  targetLabel: string;
+}
+
+export interface ExecutionContextDraft {
+  rootEventId: string;
+  parentContextId?: string;
+  kind: ExecutionContextRecord['kind'];
+  scheduledAt?: number;
+  startedAt: number;
+}
+
+export interface RecorderRootEventsPayload {
+  activationToken: string;
+  rootEvents: RootEventDraft[];
+  contexts: ExecutionContextDraft[];
+}
+
+export interface RecorderTimelineSummaryItem {
+  eventId: string;
+  type: string;
+  timestamp: Timestamp;
+  targetLabel: string;
 }
 
 export type ObservedRootKind = 'selected-root' | 'shadow-root';
@@ -133,6 +166,7 @@ export type MessageType =
   | 'ACTIVATE_ROOT_CAPTURE'
   | 'RECORDER_READY'
   | 'RECORDER_OBSERVED_ROOTS'
+  | 'RECORDER_ROOT_EVENTS'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';

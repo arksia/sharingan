@@ -217,7 +217,8 @@ select {
 
 .details-table,
 .pipeline-list,
-.notes-list {
+.notes-list,
+.timeline-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -243,6 +244,46 @@ select {
 .pipeline-item {
   grid-template-columns: 10px minmax(0, 1fr);
   gap: 10px;
+}
+
+.timeline-item,
+.timeline-empty {
+  border: 1px solid #313b47;
+  border-radius: 8px;
+  padding: 10px;
+  background: #1a2028;
+}
+
+.timeline-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.timeline-type,
+.timeline-time {
+  font-family: "SF Mono", "SFMono-Regular", "Roboto Mono", monospace;
+  font-size: 12px;
+}
+
+.timeline-type {
+  color: #74d4a8;
+  text-transform: uppercase;
+}
+
+.timeline-time {
+  color: #7f8a96;
+}
+
+.timeline-target {
+  font-size: 13px;
+}
+
+.timeline-empty strong {
+  display: block;
+  margin-bottom: 6px;
 }
 
 .pipeline-item strong,

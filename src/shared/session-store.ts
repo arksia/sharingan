@@ -1,7 +1,9 @@
 import { generateId } from './messaging';
 import type {
+  ExecutionContextRecord,
   ObservedRootRecord,
   RecorderSummary,
+  RootEventRecord,
   RootSelectionPayload,
   SessionRecord,
   SessionStatus,
@@ -62,6 +64,9 @@ function createEmptyRecorderSummary(): RecorderSummary {
     bootstrapped: false,
     observedRootCount: 0,
     observedNodeCount: 0,
+    rootEventCount: 0,
+    contextCount: 0,
+    recentRootEvents: [],
   };
 }
 
@@ -69,11 +74,51 @@ function observedRootsKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.observed-roots`;
 }
 
+function rootEventsKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.root-events`;
+}
+
+function executionContextsKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.execution-contexts`;
+}
+
+function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
+  return rootEvents
+    .slice()
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 20)
+    .map((event) => ({
+      eventId: event.eventId,
+      type: event.type,
+      timestamp: event.timestamp,
+      targetLabel: event.targetLabel,
+    }));
+}
+
 export function createSessionStore({
   adapter,
   now = () => Date.now(),
   createId = (prefix: string) => generateId(prefix),
 }: SessionStoreOptions) {
+  let pending = Promise.resolve();
+
+  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = pending.then(operation, operation);
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  function isRecordingSession(session: SessionRecord | null): session is SessionRecord {
+    return !!session && session.status === 'recording';
+  }
+
+  function recordsMatchSession<T extends { sessionId: string }>(
+    records: T[],
+    sessionId: string
+  ): boolean {
+    return records.every((record) => record.sessionId === sessionId);
+  }
+
   async function getCurrentSession(): Promise<SessionRecord | null> {
     return (await adapter.get<SessionRecord>(CURRENT_SESSION_KEY)) ?? null;
   }
@@ -88,7 +133,11 @@ export function createSessionStore({
   }
 
   async function getRecorderSummary(): Promise<RecorderSummary> {
-    return (await adapter.get<RecorderSummary>(CURRENT_RECORDER_KEY)) ?? createEmptyRecorderSummary();
+    const existing = await adapter.get<RecorderSummary>(CURRENT_RECORDER_KEY);
+    if (!existing) {
+      return createEmptyRecorderSummary();
+    }
+    return { ...createEmptyRecorderSummary(), ...existing };
   }
 
   async function setRecorderSummary(summary: RecorderSummary): Promise<void> {
@@ -97,73 +146,157 @@ export function createSessionStore({
 
   return {
     async beginSelection(tabId: number): Promise<SessionRecord> {
-      const session = buildSession(tabId, 'selecting', now, createId);
-      await setCurrentSession(session);
-      await setRecorderSummary(createEmptyRecorderSummary());
-      // Seed append-only storage for this session.
-      await adapter.set(observedRootsKey(session.sessionId), [] as ObservedRootRecord[]);
-      return session;
+      return enqueue(async () => {
+        const session = buildSession(tabId, 'selecting', now, createId);
+        await setCurrentSession(session);
+        await setRecorderSummary(createEmptyRecorderSummary());
+        // Seed append-only storage for this session.
+        await adapter.set(observedRootsKey(session.sessionId), [] as ObservedRootRecord[]);
+        await adapter.set(rootEventsKey(session.sessionId), [] as RootEventRecord[]);
+        await adapter.set(executionContextsKey(session.sessionId), [] as ExecutionContextRecord[]);
+        return session;
+      });
     },
 
     async setSelectedRoot(selection: RootSelectionPayload): Promise<SessionRecord | null> {
-      const currentSession = await getCurrentSession();
-      if (!currentSession) {
-        return null;
-      }
+      return enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!currentSession) {
+          return null;
+        }
 
-      const nextSession: SessionRecord = {
-        ...currentSession,
-        status: 'recording',
-        targetRootLabel: selection.label,
-        targetRootSelectorPreview: selection.selectorPreview,
-        instrumentationHealth: 'planned',
-      };
+        if (currentSession.status !== 'selecting') {
+          return null;
+        }
 
-      await setCurrentSession(nextSession);
-      return nextSession;
+        const nextSession: SessionRecord = {
+          ...currentSession,
+          status: 'recording',
+          activationToken: selection.activationToken,
+          targetRootLabel: selection.label,
+          targetRootSelectorPreview: selection.selectorPreview,
+          instrumentationHealth: 'planned',
+        };
+
+        await setCurrentSession(nextSession);
+        return nextSession;
+      });
     },
 
-    async markRecorderBootstrapped(): Promise<void> {
-      const summary = await getRecorderSummary();
-      await setRecorderSummary({
-        ...summary,
-        bootstrapped: true,
+    async markRecorderBootstrapped(activationToken?: string): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession)) {
+          return;
+        }
+
+        if (activationToken && currentSession.activationToken !== activationToken) {
+          return;
+        }
+
+        const summary = await getRecorderSummary();
+        await setRecorderSummary({
+          ...summary,
+          bootstrapped: true,
+        });
       });
     },
 
     async appendObservedRoots(observedRoots: ObservedRootRecord[]): Promise<void> {
-      const currentSession = await getCurrentSession();
-      if (!currentSession || observedRoots.length === 0) {
-        return;
-      }
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || observedRoots.length === 0) {
+          return;
+        }
 
-      const key = observedRootsKey(currentSession.sessionId);
-      const existing = (await adapter.get<ObservedRootRecord[]>(key)) ?? [];
-      const next = existing.concat(observedRoots);
+        if (!recordsMatchSession(observedRoots, currentSession.sessionId)) {
+          return;
+        }
 
-      await adapter.set(key, next);
-      // Store derived metrics so UI reads stay cheap.
-      await setRecorderSummary({
-        bootstrapped: (await getRecorderSummary()).bootstrapped,
-        observedRootCount: next.length,
-        observedNodeCount: next.reduce((total, root) => total + root.nodeCount, 0),
+        const key = observedRootsKey(currentSession.sessionId);
+        const existing = (await adapter.get<ObservedRootRecord[]>(key)) ?? [];
+        const next = existing.concat(observedRoots);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        // Store derived metrics so UI reads stay cheap.
+        await setRecorderSummary({
+          ...summary,
+          observedRootCount: next.length,
+          observedNodeCount: next.reduce((total, root) => total + root.nodeCount, 0),
+        });
+      });
+    },
+
+    async appendRootEvents(rootEvents: RootEventRecord[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || rootEvents.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(rootEvents, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = rootEventsKey(currentSession.sessionId);
+        const existing = (await adapter.get<RootEventRecord[]>(key)) ?? [];
+        const next = existing.concat(rootEvents);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          rootEventCount: next.length,
+          recentRootEvents: buildRecentRootEvents(next),
+        });
+      });
+    },
+
+    async appendExecutionContexts(contexts: ExecutionContextRecord[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || contexts.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(contexts, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = executionContextsKey(currentSession.sessionId);
+        const existing = (await adapter.get<ExecutionContextRecord[]>(key)) ?? [];
+        const next = existing.concat(contexts);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          contextCount: next.length,
+        });
       });
     },
 
     async stopCurrent(): Promise<SessionRecord | null> {
-      const currentSession = await getCurrentSession();
-      if (!currentSession) {
-        return null;
-      }
+      return enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!currentSession) {
+          return null;
+        }
 
-      const nextSession: SessionRecord = {
-        ...currentSession,
-        status: 'stopped',
-        stoppedAt: now(),
-      };
+        if (currentSession.status === 'stopped') {
+          return currentSession;
+        }
 
-      await setCurrentSession(nextSession);
-      return nextSession;
+        const nextSession: SessionRecord = {
+          ...currentSession,
+          status: 'stopped',
+          stoppedAt: now(),
+        };
+
+        await setCurrentSession(nextSession);
+        return nextSession;
+      });
     },
 
     async getCurrent(): Promise<SessionRecord | null> {

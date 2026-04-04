@@ -12,6 +12,9 @@ function createSnapshot(
       bootstrapped: false,
       observedRootCount: 0,
       observedNodeCount: 0,
+      rootEventCount: 0,
+      contextCount: 0,
+      recentRootEvents: [],
     },
     ...overrides,
   };
@@ -68,12 +71,36 @@ describe('buildSessionViewModel', () => {
           bootstrapped: true,
           observedRootCount: 3,
           observedNodeCount: 18,
+          rootEventCount: 2,
+          contextCount: 2,
+          recentRootEvents: [
+            {
+              eventId: 'event-2',
+              type: 'input',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 5, 123),
+              targetLabel: 'input#name',
+            },
+            {
+              eventId: 'event-1',
+              type: 'click',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 9),
+              targetLabel: 'button#save',
+            },
+          ],
         },
       })
     );
-    expect(captured.stageLabel).toBe('Capturing Scope');
+    expect(captured.stageLabel).toBe('Capturing Timeline');
     expect(captured.scopeLabel).toBe('1 target + 2 shadow roots');
     expect(captured.metrics[0]).toEqual({ label: 'Observed Roots', value: '3' });
     expect(captured.metrics[1]).toEqual({ label: 'Observed Nodes', value: '18' });
+    expect(captured.metrics[2]).toEqual({ label: 'Root Events', value: '2' });
+    expect(captured.metrics[3]).toEqual({ label: 'Contexts', value: '2' });
+    expect(captured.recentRootEvents[0]).toMatchObject({
+      eventId: 'event-2',
+      type: 'input',
+      targetLabel: 'input#name',
+      timeLabel: '10:04:05.123',
+    });
   });
 });
