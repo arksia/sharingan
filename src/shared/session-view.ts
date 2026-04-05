@@ -67,6 +67,24 @@ export interface SessionStyleSummary {
   note: string;
 }
 
+export interface SessionRecentComputedStyleDiff {
+  computedStyleDiffId: string;
+  sourceLabel: string;
+  propertyLabel: string;
+  targetLabel: string;
+  timeLabel: string;
+  changeLabel: string;
+  attributionLabel: string;
+}
+
+export interface SessionComputedStyleSummary {
+  computedStyleDiffCount: string;
+  attributedCount: string;
+  recentDiffs: SessionRecentComputedStyleDiff[];
+  stateLabel: string;
+  note: string;
+}
+
 export interface SessionSignalSummary {
   rootEvents: SessionRecentRootEvent[];
   asyncKinds: string[];
@@ -88,6 +106,7 @@ export interface SessionViewModel {
   asyncSummary: SessionAsyncSummary;
   mutationSummary: SessionMutationSummary;
   styleSummary: SessionStyleSummary;
+  computedStyleSummary: SessionComputedStyleSummary;
   signalSummary: SessionSignalSummary;
 }
 
@@ -178,13 +197,26 @@ export function buildSessionViewModel(
     timeLabel: formatTimeLabel(styleChange.timestamp),
     attributionLabel: formatStyleAttribution(styleChange.hasAttribution, translator),
   }));
+  const recentComputedStyleDiffs = (recorder.recentComputedStyleDiffs ?? []).map((diff) => ({
+    computedStyleDiffId: diff.computedStyleDiffId,
+    sourceLabel: diff.source,
+    propertyLabel: diff.property,
+    targetLabel: diff.targetLabel,
+    timeLabel: formatTimeLabel(diff.timestamp),
+    changeLabel: `${diff.oldValue} -> ${diff.newValue}`,
+    attributionLabel: formatStyleAttribution(diff.hasAttribution, translator),
+  }));
   const mutationCount = recorder.mutationCount ?? 0;
   const styleChangeCount = recorder.styleChangeCount ?? 0;
+  const computedStyleDiffCount = recorder.computedStyleDiffCount ?? 0;
   const attributedRecentMutations = (recorder.recentMutations ?? []).filter(
     (mutation) => mutation.hasAttribution
   ).length;
   const attributedRecentStyleChanges = (recorder.recentStyleChanges ?? []).filter(
     (styleChange) => styleChange.hasAttribution
+  ).length;
+  const attributedRecentComputedStyleDiffs = (recorder.recentComputedStyleDiffs ?? []).filter(
+    (diff) => diff.hasAttribution
   ).length;
 
   let stageLabel = translator.t('session.stage.idle');
@@ -296,6 +328,7 @@ export function buildSessionViewModel(
       { label: translator.t('session.metric.contexts'), value: String(contextCount) },
       { label: translator.t('session.metric.mutations'), value: String(mutationCount) },
       { label: translator.t('session.metric.styleChanges'), value: String(styleChangeCount) },
+      { label: translator.t('session.metric.computedDiffs'), value: String(computedStyleDiffCount) },
     ],
     pipeline,
     recentRootEvents,
@@ -328,6 +361,16 @@ export function buildSessionViewModel(
           ? translator.t('session.style.stateActive')
           : translator.t('session.style.stateWaiting'),
       note: translator.t('session.style.note'),
+    },
+    computedStyleSummary: {
+      computedStyleDiffCount: String(computedStyleDiffCount),
+      attributedCount: String(attributedRecentComputedStyleDiffs),
+      recentDiffs: recentComputedStyleDiffs,
+      stateLabel:
+        computedStyleDiffCount > 0
+          ? translator.t('session.computed.stateActive')
+          : translator.t('session.computed.stateWaiting'),
+      note: translator.t('session.computed.note'),
     },
     signalSummary: {
       rootEvents: recentRootEvents,

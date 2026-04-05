@@ -1,4 +1,5 @@
 import type {
+  ComputedStyleDiffDraft,
   ExecutionContextDraft,
   MutationDraft,
   ObservedRootDraft,
@@ -101,6 +102,9 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     typeof globalThis.MessagePort === 'function' ? globalThis.MessagePort : null;
   const nativeCssStyleDeclaration =
     typeof globalThis.CSSStyleDeclaration === 'function' ? globalThis.CSSStyleDeclaration : null;
+  const nativeElement = typeof globalThis.Element === 'function' ? globalThis.Element : null;
+  const nativeDomTokenList =
+    typeof globalThis.DOMTokenList === 'function' ? globalThis.DOMTokenList : null;
   const nativeRequestAnimationFrame =
     typeof schedulerHost.requestAnimationFrame === 'function'
       ? schedulerHost.requestAnimationFrame.bind(schedulerHost)
@@ -291,6 +295,27 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     );
   };
 
+  const emitRecorderComputedStyleDiffs = (
+    activationToken: string,
+    diffs: ComputedStyleDiffDraft[]
+  ): void => {
+    if (diffs.length === 0) {
+      return;
+    }
+
+    targetWindow.postMessage(
+      {
+        source: mainWorldMessageSource,
+        type: 'RECORDER_COMPUTED_STYLE_DIFFS',
+        payload: {
+          activationToken,
+          diffs,
+        },
+      },
+      '*'
+    );
+  };
+
   const retainMutationAttribution = (state: MutationAttributionState): void => {
     const retainedState = { ...state };
     retainedMutationAttribution = retainedState;
@@ -317,6 +342,17 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
   const getCurrentStyleAttribution = (): MutationAttributionState | null => {
     return getCurrentMutationAttribution();
   };
+
+  const trackedComputedStyleProperties = [
+    'display',
+    'visibility',
+    'opacity',
+    'color',
+    'background-color',
+    'width',
+    'height',
+    'transform',
+  ] as const;
 
   const getActiveScheduleState = (): { activationToken: string; rootEventId: string; parentContextId: string } | null => {
     if (
@@ -516,6 +552,7 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
       ): void {
         const target = findStyleDeclarationTarget(this);
         const oldValue = this.getPropertyValue(property);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
 
         nativeSetProperty.call(this, property, value, priority);
 
@@ -542,6 +579,11 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
             newValue: this.getPropertyValue(property),
           },
         ]);
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'cssom-set-property', beforeSample, afterSample)
+        );
       };
 
       nativeCssStyleDeclaration.prototype.removeProperty = function removePropertyWithAttribution(
@@ -550,6 +592,7 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
       ): string {
         const target = findStyleDeclarationTarget(this);
         const oldValue = this.getPropertyValue(property);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
         const removedValue = nativeRemoveProperty.call(this, property);
 
         if (!target || !activeActivationToken) {
@@ -575,8 +618,160 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
             newValue: this.getPropertyValue(property),
           },
         ]);
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'cssom-remove-property', beforeSample, afterSample)
+        );
 
         return removedValue;
+      };
+    }
+
+    if (nativeElement) {
+      const nativeSetAttribute = nativeElement.prototype.setAttribute;
+      const nativeRemoveAttribute = nativeElement.prototype.removeAttribute;
+
+      nativeElement.prototype.setAttribute = function setAttributeWithComputedDiff(
+        this: Element,
+        name: string,
+        value: string
+      ): void {
+        const shouldSample = name === 'style' || name === 'class';
+        const beforeSample = shouldSample ? sampleTrackedComputedStyle(this) : null;
+
+        nativeSetAttribute.call(this, name, value);
+
+        if (!shouldSample || !beforeSample || !activeActivationToken) {
+          return;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(this);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(
+            this,
+            name === 'style' ? 'style-attribute' : 'class-change',
+            beforeSample,
+            afterSample
+          )
+        );
+      };
+
+      nativeElement.prototype.removeAttribute = function removeAttributeWithComputedDiff(
+        this: Element,
+        name: string
+      ): void {
+        const shouldSample = name === 'style' || name === 'class';
+        const beforeSample = shouldSample ? sampleTrackedComputedStyle(this) : null;
+
+        nativeRemoveAttribute.call(this, name);
+
+        if (!shouldSample || !beforeSample || !activeActivationToken) {
+          return;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(this);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(
+            this,
+            name === 'style' ? 'style-attribute' : 'class-change',
+            beforeSample,
+            afterSample
+          )
+        );
+      };
+    }
+
+    if (nativeDomTokenList) {
+      const nativeAdd = nativeDomTokenList.prototype.add;
+      const nativeRemove = nativeDomTokenList.prototype.remove;
+      const nativeToggle = nativeDomTokenList.prototype.toggle;
+      const nativeReplace = nativeDomTokenList.prototype.replace;
+
+      nativeDomTokenList.prototype.add = function addWithComputedDiff(
+        this: DOMTokenList,
+        ...tokens: string[]
+      ): void {
+        const target = findClassListTarget(this);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
+
+        nativeAdd.call(this, ...tokens);
+
+        if (!target || !beforeSample || !activeActivationToken) {
+          return;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'class-change', beforeSample, afterSample)
+        );
+      };
+
+      nativeDomTokenList.prototype.remove = function removeWithComputedDiff(
+        this: DOMTokenList,
+        ...tokens: string[]
+      ): void {
+        const target = findClassListTarget(this);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
+
+        nativeRemove.call(this, ...tokens);
+
+        if (!target || !beforeSample || !activeActivationToken) {
+          return;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'class-change', beforeSample, afterSample)
+        );
+      };
+
+      nativeDomTokenList.prototype.toggle = function toggleWithComputedDiff(
+        this: DOMTokenList,
+        token: string,
+        force?: boolean
+      ): boolean {
+        const target = findClassListTarget(this);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
+        const result = nativeToggle.call(this, token, force);
+
+        if (!target || !beforeSample || !activeActivationToken) {
+          return result;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'class-change', beforeSample, afterSample)
+        );
+
+        return result;
+      };
+
+      nativeDomTokenList.prototype.replace = function replaceWithComputedDiff(
+        this: DOMTokenList,
+        token: string,
+        newToken: string
+      ): boolean {
+        const target = findClassListTarget(this);
+        const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
+        const result = nativeReplace.call(this, token, newToken);
+
+        if (!target || !beforeSample || !activeActivationToken) {
+          return result;
+        }
+
+        const afterSample = sampleTrackedComputedStyle(target);
+        emitRecorderComputedStyleDiffs(
+          activeActivationToken,
+          createComputedStyleDiffDrafts(target, 'class-change', beforeSample, afterSample)
+        );
+
+        return result;
       };
     }
   };
@@ -762,6 +957,41 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     };
   };
 
+  const sampleTrackedComputedStyle = (target: Element): Record<string, string> => {
+    const computedStyle = targetWindow.getComputedStyle(target);
+    return Object.fromEntries(
+      trackedComputedStyleProperties.map((property) => [property, computedStyle.getPropertyValue(property)])
+    );
+  };
+
+  const createComputedStyleDiffDrafts = (
+    target: Element,
+    source: ComputedStyleDiffDraft['source'],
+    beforeSample: Record<string, string> | null,
+    afterSample: Record<string, string>
+  ): ComputedStyleDiffDraft[] => {
+    if (!beforeSample || !activeActivationToken || !isNodeInObservedScope(target)) {
+      return [];
+    }
+
+    const attribution = getCurrentStyleAttribution();
+
+    return trackedComputedStyleProperties
+      .filter((property) => beforeSample[property] !== afterSample[property])
+      .map((property) => ({
+        timestamp: Date.now(),
+        targetNodeKey: getNodeId(target),
+        rootEventId:
+          attribution?.activationToken === activeActivationToken ? attribution.rootEventId : undefined,
+        contextId:
+          attribution?.activationToken === activeActivationToken ? attribution.contextId : undefined,
+        source,
+        property,
+        oldValue: beforeSample[property] ?? '',
+        newValue: afterSample[property] ?? '',
+      }));
+  };
+
   const collectObservedElements = (): Element[] => {
     if (!activeRoot) {
       return [];
@@ -797,6 +1027,18 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     for (const element of candidates) {
       const styleOwner = element as Element & { style?: CSSStyleDeclaration };
       if (styleOwner.style === declaration) {
+        return element;
+      }
+    }
+
+    return null;
+  };
+
+  const findClassListTarget = (tokenList: DOMTokenList): Element | null => {
+    const candidates = collectObservedElements();
+
+    for (const element of candidates) {
+      if (element.classList === tokenList) {
         return element;
       }
     }

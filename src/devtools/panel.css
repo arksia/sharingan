@@ -220,7 +220,8 @@ select {
 .notes-list,
 .timeline-list,
 .mutation-list,
-.style-list {
+.style-list,
+.computed-diff-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -312,13 +313,21 @@ select {
   background: #1a2028;
 }
 
+.computed-diff-item {
+  border: 1px solid #313b47;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1a2028;
+}
+
 .signal-item-compact {
   padding: 8px;
 }
 
 .signal-item-header,
 .mutation-item-header,
-.style-item-header {
+.style-item-header,
+.computed-diff-item-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -353,6 +362,14 @@ select {
   align-items: center;
   margin-top: 6px;
   color: #9fb0bf;
+  font-size: 12px;
+}
+
+.computed-diff-change {
+  display: block;
+  margin-top: 6px;
+  color: #9fb0bf;
+  font-family: "SF Mono", "SFMono-Regular", "Roboto Mono", monospace;
   font-size: 12px;
 }
 

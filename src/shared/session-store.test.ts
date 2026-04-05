@@ -258,6 +258,55 @@ describe('createSessionStore', () => {
     });
   });
 
+  it('tracks recent computed style diffs from persisted logs', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 238;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(16);
+    await store.setSelectedRoot({
+      label: 'section#computed',
+      selectorPreview: 'body > section#computed',
+      activationToken: 'token-computed',
+    });
+    await store.markRecorderBootstrapped();
+
+    const computedDiffs = Array.from({ length: 24 }, (_, index) => ({
+      computedStyleDiffId: `computed-diff-${index + 1}`,
+      sessionId: session.sessionId,
+      timestamp: now + index,
+      targetNodeId: `node-${index + 1}`,
+      rootEventId: index % 3 === 0 ? `event-${index + 1}` : undefined,
+      contextId: index % 3 === 0 ? `context-${index + 1}` : undefined,
+      source: index % 2 === 0 ? 'style-attribute' : 'cssom-set-property',
+      property: index % 2 === 0 ? 'display' : 'opacity',
+      oldValue: index % 2 === 0 ? '' : '1',
+      newValue: index % 2 === 0 ? 'none' : '0',
+    }));
+
+    await (
+      store as unknown as {
+        appendComputedStyleDiffs: (diffs: typeof computedDiffs) => Promise<void>;
+      }
+    ).appendComputedStyleDiffs(computedDiffs);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recorder.computedStyleDiffCount).toBe(24);
+    expect(snapshot.recorder.recentComputedStyleDiffs).toHaveLength(20);
+    expect(snapshot.recorder.recentComputedStyleDiffs?.[0]).toMatchObject({
+      computedStyleDiffId: 'computed-diff-24',
+      source: 'cssom-set-property',
+      targetLabel: 'node-24',
+      hasAttribution: false,
+    });
+  });
+
   it('derives async context summary from persisted execution contexts', async () => {
     const adapter = new MemoryAdapter();
     let now = 240;
@@ -605,6 +654,69 @@ describe('createSessionStore', () => {
     snapshot = await store.getSnapshot();
     expect(snapshot.recorder.styleChangeCount).toBe(0);
     expect(snapshot.recorder.recentStyleChanges).toEqual([]);
+  });
+
+  it('rejects computed diff appends when session is stale or stopped', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 350;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(17);
+    await store.setSelectedRoot({
+      label: 'section#root',
+      selectorPreview: 'body > section#root',
+      activationToken: 'token-8',
+    });
+    await store.markRecorderBootstrapped();
+
+    await (
+      store as unknown as {
+        appendComputedStyleDiffs: (diffs: unknown[]) => Promise<void>;
+      }
+    ).appendComputedStyleDiffs([
+      {
+        computedStyleDiffId: 'computed-stale',
+        sessionId: 'session-999',
+        timestamp: now,
+        targetNodeId: 'node-9',
+        source: 'style-attribute',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ]);
+
+    let snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.computedStyleDiffCount).toBe(0);
+    expect(snapshot.recorder.recentComputedStyleDiffs).toEqual([]);
+
+    await store.stopCurrent();
+
+    await (
+      store as unknown as {
+        appendComputedStyleDiffs: (diffs: unknown[]) => Promise<void>;
+      }
+    ).appendComputedStyleDiffs([
+      {
+        computedStyleDiffId: 'computed-stopped',
+        sessionId: session.sessionId,
+        timestamp: now + 1,
+        targetNodeId: 'node-10',
+        source: 'cssom-set-property',
+        property: 'opacity',
+        oldValue: '1',
+        newValue: '0',
+      },
+    ]);
+
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.computedStyleDiffCount).toBe(0);
+    expect(snapshot.recorder.recentComputedStyleDiffs).toEqual([]);
   });
 
   it('serializes recorder summary updates to avoid clobbering', async () => {

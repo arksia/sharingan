@@ -10,6 +10,7 @@ const messages = {
     'phase.milestone3': 'Milestone 3 async context propagation',
     'phase.milestone4': 'Milestone 4 mutation attribution foundation',
     'phase.milestone5': 'Milestone 5 style causality foundation',
+    'phase.milestone6': 'Milestone 6 computed style diff foundation',
     'popup.title': 'Capture Scope',
     'popup.summary.recorder': 'Recorder',
     'popup.summary.scope': 'Scope',
@@ -41,6 +42,7 @@ const messages = {
     'panel.card.asyncPropagation': 'Async Propagation',
     'panel.card.mutationDiagnostics': 'Mutation Diagnostics',
     'panel.card.styleDiagnostics': 'Style Diagnostics',
+    'panel.card.computedStyleDiagnostics': 'Computed Style Diagnostics',
     'panel.card.coverage': 'Coverage',
     'panel.card.currentCoverage': 'Current Coverage',
     'panel.card.signalToConfirm': 'Signal to confirm',
@@ -54,6 +56,7 @@ const messages = {
     'panel.empty.noAsyncCallbacks': 'No async callbacks captured yet.',
     'panel.empty.noMutations': 'No DOM mutations captured yet.',
     'panel.empty.noStyleChanges': 'No style changes captured yet.',
+    'panel.empty.noComputedDiffs': 'No computed style diffs captured yet.',
     'panel.empty.noRecentRootEvents': 'No recent root events.',
     'panel.empty.noRecentAsyncContexts': 'No recent async contexts.',
     'panel.latest.eventType': 'Event Type',
@@ -69,6 +72,9 @@ const messages = {
     'panel.style.total': 'Total Style Changes',
     'panel.style.attributedRecent': 'Attributed Recent',
     'panel.style.state': 'State',
+    'panel.computed.total': 'Total Computed Diffs',
+    'panel.computed.attributedRecent': 'Attributed Recent',
+    'panel.computed.state': 'State',
     'panel.coverage.selectedScope': 'Selected Scope',
     'panel.coverage.sessionStatus': 'Session Status',
     'panel.coverage.persistenceModel': 'Persistence Model',
@@ -158,6 +164,7 @@ const messages = {
     'session.metric.contexts': 'Contexts',
     'session.metric.mutations': 'Mutations',
     'session.metric.styleChanges': 'Style Changes',
+    'session.metric.computedDiffs': 'Computed Diffs',
     'session.targetRoot.none': 'No target root selected',
     'session.selectorPreview.none': 'Use the popup to choose a root on the active page.',
     'session.async.stateObserved': 'Async propagation observed',
@@ -176,6 +183,10 @@ const messages = {
       'Style evidence is captured for attribute and inline CSSOM changes inside the selected scope.',
     'session.style.attributed': 'Attributed',
     'session.style.unattributed': 'Unattributed',
+    'session.computed.stateActive': 'Computed style diff active',
+    'session.computed.stateWaiting': 'Waiting for computed style changes',
+    'session.computed.note':
+      'Tracked computed properties are sampled only for directly affected nodes and supported mutators.',
     'session.status.idle': 'Idle',
     'session.status.selecting': 'Selecting',
     'session.status.recording': 'Recording',
@@ -187,6 +198,7 @@ const messages = {
     'phase.milestone3': '里程碑 3 异步上下文传播',
     'phase.milestone4': '里程碑 4 DOM mutation 归因基础',
     'phase.milestone5': '里程碑 5 样式因果基础',
+    'phase.milestone6': '里程碑 6 computed style diff 基础',
     'popup.title': '采集范围',
     'popup.summary.recorder': '记录器',
     'popup.summary.scope': '范围',
@@ -218,6 +230,7 @@ const messages = {
     'panel.card.asyncPropagation': '异步传播',
     'panel.card.mutationDiagnostics': 'Mutation 诊断',
     'panel.card.styleDiagnostics': '样式诊断',
+    'panel.card.computedStyleDiagnostics': 'Computed Style 诊断',
     'panel.card.coverage': '覆盖范围',
     'panel.card.currentCoverage': '当前覆盖',
     'panel.card.signalToConfirm': '确认信号',
@@ -230,6 +243,7 @@ const messages = {
     'panel.empty.noAsyncCallbacks': '还没有捕获到异步回调。',
     'panel.empty.noMutations': '还没有捕获到 DOM mutation。',
     'panel.empty.noStyleChanges': '还没有捕获到样式变化。',
+    'panel.empty.noComputedDiffs': '还没有捕获到 computed style diff。',
     'panel.empty.noRecentRootEvents': '没有最近 Root 事件。',
     'panel.empty.noRecentAsyncContexts': '没有最近异步上下文。',
     'panel.latest.eventType': '事件类型',
@@ -245,6 +259,9 @@ const messages = {
     'panel.style.total': '样式变化总数',
     'panel.style.attributedRecent': '最近已归因',
     'panel.style.state': '状态',
+    'panel.computed.total': 'Computed Diff 总数',
+    'panel.computed.attributedRecent': '最近已归因',
+    'panel.computed.state': '状态',
     'panel.coverage.selectedScope': '选中范围',
     'panel.coverage.sessionStatus': '会话状态',
     'panel.coverage.persistenceModel': '持久化模型',
@@ -321,6 +338,7 @@ const messages = {
     'session.metric.contexts': 'Contexts',
     'session.metric.mutations': 'Mutations',
     'session.metric.styleChanges': 'Style Changes',
+    'session.metric.computedDiffs': 'Computed Diffs',
     'session.targetRoot.none': '尚未选择目标 Root',
     'session.selectorPreview.none': '请在 popup 中选择当前页面里的一个 Root。',
     'session.async.stateObserved': '已观察到异步传播',
@@ -336,6 +354,9 @@ const messages = {
     'session.style.note': '当前会捕获选中范围内 attribute 和 inline CSSOM 的样式证据。',
     'session.style.attributed': '已归因',
     'session.style.unattributed': '未归因',
+    'session.computed.stateActive': 'Computed style diff 已激活',
+    'session.computed.stateWaiting': '等待 computed style 变化',
+    'session.computed.note': '只会对直接受影响节点和受支持 mutator 采样少量 tracked computed properties。',
     'session.status.idle': '空闲',
     'session.status.selecting': '选择中',
     'session.status.recording': '记录中',
@@ -395,6 +416,10 @@ export function formatPhaseLabel(phaseLabel: string, translator: UiTranslator): 
 
   if (phaseLabel === 'Milestone 5 style causality foundation') {
     return translator.t('phase.milestone5');
+  }
+
+  if (phaseLabel === 'Milestone 6 computed style diff foundation') {
+    return translator.t('phase.milestone6');
   }
 
   return phaseLabel;

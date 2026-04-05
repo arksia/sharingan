@@ -1,5 +1,7 @@
 import { generateId } from '@/shared/messaging';
 import type {
+  ComputedStyleDiffDraft,
+  ComputedStyleDiffLog,
   ExecutionContextDraft,
   ExecutionContextRecord,
   MutationDraft,
@@ -94,5 +96,24 @@ export function createStyleChangeRecords(
     property: styleChange.property,
     oldValue: styleChange.oldValue,
     newValue: styleChange.newValue,
+  }));
+}
+
+export function createComputedStyleDiffRecords(
+  sessionId: string,
+  diffs: ComputedStyleDiffDraft[],
+  createId: (prefix: string) => string = (prefix) => generateId(prefix)
+): ComputedStyleDiffLog[] {
+  return diffs.map((diff) => ({
+    computedStyleDiffId: createId('computed-style-diff'),
+    sessionId,
+    rootEventId: diff.rootEventId,
+    contextId: diff.contextId,
+    timestamp: diff.timestamp,
+    targetNodeId: diff.targetNodeKey,
+    source: diff.source,
+    property: diff.property,
+    oldValue: diff.oldValue,
+    newValue: diff.newValue,
   }));
 }

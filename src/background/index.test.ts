@@ -21,6 +21,7 @@ const createRootEventRecordsMock = vi.fn();
 const createExecutionContextRecordsMock = vi.fn();
 const createMutationRecordsMock = vi.fn();
 const createStyleChangeRecordsMock = vi.fn();
+const createComputedStyleDiffRecordsMock = vi.fn();
 
 const sessionStore = {
   beginSelection: vi.fn(),
@@ -31,6 +32,7 @@ const sessionStore = {
   appendExecutionContexts: vi.fn(),
   appendMutations: vi.fn(),
   appendStyleChanges: vi.fn(),
+  appendComputedStyleDiffs: vi.fn(),
   stopCurrent: vi.fn(),
   getCurrent: vi.fn(),
   getSnapshot: vi.fn(),
@@ -55,6 +57,7 @@ vi.mock('./recording', () => ({
   createExecutionContextRecords: createExecutionContextRecordsMock,
   createMutationRecords: createMutationRecordsMock,
   createStyleChangeRecords: createStyleChangeRecordsMock,
+  createComputedStyleDiffRecords: createComputedStyleDiffRecordsMock,
 }));
 
 vi.mock('@/shared/session-store', () => ({
@@ -90,10 +93,12 @@ function createSnapshot(): SessionStatusSnapshot {
       asyncContextCount: 0,
       mutationCount: 0,
       styleChangeCount: 0,
+      computedStyleDiffCount: 0,
       recentAsyncContextKinds: [],
       recentRootEvents: [],
       recentMutations: [],
       recentStyleChanges: [],
+      recentComputedStyleDiffs: [],
     },
   };
 }
@@ -382,6 +387,47 @@ describe('background message handling', () => {
     expect(response).toEqual({ success: true });
   });
 
+  it('persists computed style diffs for the active activation token', async () => {
+    const payload = {
+      activationToken: 'token-1',
+      diffs: [
+        {
+          timestamp: 104,
+          targetNodeKey: 'node-4',
+          rootEventId: 'event-1',
+          contextId: 'context-1',
+          source: 'cssom-set-property',
+          property: 'display',
+          oldValue: '',
+          newValue: 'none',
+        },
+      ],
+    };
+
+    const computedStyleDiffRecords = [
+      {
+        computedStyleDiffId: 'computed-style-diff-1',
+        sessionId: 'session-1',
+        timestamp: 104,
+        targetNodeId: 'node-4',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        source: 'cssom-set-property',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ];
+
+    createComputedStyleDiffRecordsMock.mockReturnValue(computedStyleDiffRecords);
+
+    const response = await dispatchMessage('RECORDER_COMPUTED_STYLE_DIFFS', payload);
+
+    expect(createComputedStyleDiffRecordsMock).toHaveBeenCalledWith('session-1', payload.diffs);
+    expect(sessionStore.appendComputedStyleDiffs).toHaveBeenCalledWith(computedStyleDiffRecords);
+    expect(response).toEqual({ success: true });
+  });
+
   it('ignores recorder contexts from a stale activation token', async () => {
     sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
 
@@ -469,6 +515,30 @@ describe('background message handling', () => {
 
     expect(createStyleChangeRecordsMock).not.toHaveBeenCalled();
     expect(sessionStore.appendStyleChanges).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores computed style diffs from a stale activation token', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const payload = {
+      activationToken: 'token-stale',
+      diffs: [
+        {
+          timestamp: 105,
+          targetNodeKey: 'node-5',
+          source: 'class-change',
+          property: 'display',
+          oldValue: 'block',
+          newValue: 'none',
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_COMPUTED_STYLE_DIFFS', payload);
+
+    expect(createComputedStyleDiffRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendComputedStyleDiffs).not.toHaveBeenCalled();
     expect(response).toEqual({ success: true });
   });
 

@@ -38,10 +38,12 @@ export interface RecorderSummary {
   asyncContextCount?: number;
   mutationCount?: number;
   styleChangeCount?: number;
+  computedStyleDiffCount?: number;
   recentAsyncContextKinds?: AsyncContextKind[];
   recentRootEvents?: RecorderTimelineSummaryItem[];
   recentMutations?: RecorderMutationSummaryItem[];
   recentStyleChanges?: RecorderStyleSummaryItem[];
+  recentComputedStyleDiffs?: RecorderComputedStyleSummaryItem[];
 }
 
 export interface RootEventDraft {
@@ -106,6 +108,22 @@ export interface RecorderStyleChangesPayload {
   styleChanges: StyleChangeDraft[];
 }
 
+export interface ComputedStyleDiffDraft {
+  rootEventId?: string;
+  contextId?: string;
+  timestamp: Timestamp;
+  targetNodeKey: string;
+  source: StyleChangeLog['source'];
+  property: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface RecorderComputedStyleDiffsPayload {
+  activationToken: string;
+  diffs: ComputedStyleDiffDraft[];
+}
+
 export interface RecorderTimelineSummaryItem {
   eventId: string;
   type: string;
@@ -125,6 +143,17 @@ export interface RecorderStyleSummaryItem {
   styleChangeId: string;
   source: StyleChangeLog['source'];
   property: string;
+  timestamp: Timestamp;
+  targetLabel: string;
+  hasAttribution: boolean;
+}
+
+export interface RecorderComputedStyleSummaryItem {
+  computedStyleDiffId: string;
+  source: StyleChangeLog['source'];
+  property: string;
+  oldValue: string;
+  newValue: string;
   timestamp: Timestamp;
   targetLabel: string;
   hasAttribution: boolean;
@@ -227,6 +256,19 @@ export interface StyleChangeLog {
   newValue: string;
 }
 
+export interface ComputedStyleDiffLog {
+  computedStyleDiffId: string;
+  sessionId: string;
+  rootEventId?: string;
+  contextId?: string;
+  timestamp: Timestamp;
+  targetNodeId: string;
+  source: StyleChangeLog['source'];
+  property: string;
+  oldValue: string;
+  newValue: string;
+}
+
 export type MessageType =
   | 'REQUEST_TARGET_SELECTION'
   | 'ENTER_TARGET_SELECTION'
@@ -239,6 +281,7 @@ export type MessageType =
   | 'RECORDER_CONTEXTS'
   | 'RECORDER_MUTATIONS'
   | 'RECORDER_STYLE_CHANGES'
+  | 'RECORDER_COMPUTED_STYLE_DIFFS'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';

@@ -1,4 +1,5 @@
 import type {
+  RecorderComputedStyleDiffsPayload,
   RecorderContextsPayload,
   RecorderMutationsPayload,
   RecorderObservedRootsPayload,
@@ -40,6 +41,11 @@ export type MainWorldRecorderMessage =
       source: typeof MAIN_WORLD_MESSAGE_SOURCE;
       type: 'RECORDER_STYLE_CHANGES';
       payload: RecorderStyleChangesPayload;
+    }
+  | {
+      source: typeof MAIN_WORLD_MESSAGE_SOURCE;
+      type: 'RECORDER_COMPUTED_STYLE_DIFFS';
+      payload: RecorderComputedStyleDiffsPayload;
     };
 
 export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRecorderMessage {
@@ -58,6 +64,7 @@ export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRe
     message.type === 'RECORDER_ROOT_EVENTS' ||
     message.type === 'RECORDER_CONTEXTS' ||
     message.type === 'RECORDER_MUTATIONS' ||
-    message.type === 'RECORDER_STYLE_CHANGES'
+    message.type === 'RECORDER_STYLE_CHANGES' ||
+    message.type === 'RECORDER_COMPUTED_STYLE_DIFFS'
   );
 }

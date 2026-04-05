@@ -1,6 +1,7 @@
 import { generateId } from './messaging';
 import type {
   AsyncContextKind,
+  ComputedStyleDiffLog,
   ExecutionContextRecord,
   MutationRecordLog,
   ObservedRootRecord,
@@ -13,7 +14,7 @@ import type {
   StyleChangeLog,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 5 style causality foundation';
+const PHASE_LABEL = 'Milestone 6 computed style diff foundation';
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';
@@ -72,10 +73,12 @@ function createEmptyRecorderSummary(): RecorderSummary {
     asyncContextCount: 0,
     mutationCount: 0,
     styleChangeCount: 0,
+    computedStyleDiffCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
     recentStyleChanges: [],
+    recentComputedStyleDiffs: [],
   };
 }
 
@@ -97,6 +100,10 @@ function mutationsKey(sessionId: string): string {
 
 function styleChangesKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.style-changes`;
+}
+
+function computedStyleDiffsKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.computed-style-diffs`;
 }
 
 function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
@@ -156,6 +163,25 @@ function buildRecentStyleChanges(
       timestamp: styleChange.timestamp,
       targetLabel: styleChange.targetNodeId,
       hasAttribution: Boolean(styleChange.rootEventId || styleChange.contextId),
+    }));
+}
+
+function buildRecentComputedStyleDiffs(
+  diffs: ComputedStyleDiffLog[]
+): RecorderSummary['recentComputedStyleDiffs'] {
+  return diffs
+    .slice()
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 20)
+    .map((diff) => ({
+      computedStyleDiffId: diff.computedStyleDiffId,
+      source: diff.source,
+      property: diff.property,
+      oldValue: diff.oldValue,
+      newValue: diff.newValue,
+      timestamp: diff.timestamp,
+      targetLabel: diff.targetNodeId,
+      hasAttribution: Boolean(diff.rootEventId || diff.contextId),
     }));
 }
 
@@ -220,6 +246,7 @@ export function createSessionStore({
         await adapter.set(executionContextsKey(session.sessionId), [] as ExecutionContextRecord[]);
         await adapter.set(mutationsKey(session.sessionId), [] as MutationRecordLog[]);
         await adapter.set(styleChangesKey(session.sessionId), [] as StyleChangeLog[]);
+        await adapter.set(computedStyleDiffsKey(session.sessionId), [] as ComputedStyleDiffLog[]);
         return session;
       });
     },
@@ -391,6 +418,31 @@ export function createSessionStore({
           ...summary,
           styleChangeCount: next.length,
           recentStyleChanges: buildRecentStyleChanges(next),
+        });
+      });
+    },
+
+    async appendComputedStyleDiffs(diffs: ComputedStyleDiffLog[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || diffs.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(diffs, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = computedStyleDiffsKey(currentSession.sessionId);
+        const existing = (await adapter.get<ComputedStyleDiffLog[]>(key)) ?? [];
+        const next = existing.concat(diffs);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          computedStyleDiffCount: next.length,
+          recentComputedStyleDiffs: buildRecentComputedStyleDiffs(next),
         });
       });
     },

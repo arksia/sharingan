@@ -6,7 +6,7 @@ import type { SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 5 style causality foundation',
+  phaseLabel: 'Milestone 6 computed style diff foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
@@ -16,10 +16,12 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     asyncContextCount: 0,
     mutationCount: 0,
     styleChangeCount: 0,
+    computedStyleDiffCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
     recentStyleChanges: [],
+    recentComputedStyleDiffs: [],
   },
 };
 
@@ -257,6 +259,43 @@ export default function PanelApp() {
               )}
             </div>
             <p>{view.styleSummary.note}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.computedStyleDiagnostics')}</span>
+            <div className="details-table">
+              <div className="details-row">
+                <span>{translator.t('panel.computed.total')}</span>
+                <strong>{view.computedStyleSummary.computedStyleDiffCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.computed.attributedRecent')}</span>
+                <strong>{view.computedStyleSummary.attributedCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.computed.state')}</span>
+                <strong>{view.computedStyleSummary.stateLabel}</strong>
+              </div>
+            </div>
+            <div className="computed-diff-list">
+              {view.computedStyleSummary.recentDiffs.length > 0 ? (
+                view.computedStyleSummary.recentDiffs.map((diff) => (
+                  <div key={diff.computedStyleDiffId} className="computed-diff-item">
+                    <div className="computed-diff-item-header">
+                      <span className="signal-badge">{diff.sourceLabel}</span>
+                      <time className="timeline-time">{diff.timeLabel}</time>
+                    </div>
+                    <strong className="timeline-target">
+                      {diff.targetLabel} · {diff.propertyLabel}
+                    </strong>
+                    <span className="computed-diff-change">{diff.changeLabel}</span>
+                    <span className="style-attribution">{diff.attributionLabel}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="signal-empty">{translator.t('panel.empty.noComputedDiffs')}</p>
+              )}
+            </div>
+            <p>{view.computedStyleSummary.note}</p>
           </div>
           <div className="panel-card">
             <span className="card-label">{translator.t('panel.card.coverage')}</span>

@@ -263,4 +263,50 @@ describe('recording normalization helpers', () => {
       },
     ]);
   });
+
+  it('normalizes computed style diff drafts into persisted records', () => {
+    const drafts = [
+      {
+        timestamp: 900,
+        targetNodeKey: 'node-1',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        source: 'cssom-set-property',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ];
+
+    let id = 0;
+    const createComputedStyleDiffRecords = (
+      recording as unknown as {
+        createComputedStyleDiffRecords: (
+          sessionId: string,
+          diffs: typeof drafts,
+          createId: (prefix: string) => string
+        ) => unknown[];
+      }
+    ).createComputedStyleDiffRecords;
+    const records = createComputedStyleDiffRecords(
+      'session-7',
+      drafts,
+      (prefix) => `${prefix}-${++id}`
+    );
+
+    expect(records).toEqual([
+      {
+        computedStyleDiffId: 'computed-style-diff-1',
+        sessionId: 'session-7',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        timestamp: 900,
+        targetNodeId: 'node-1',
+        source: 'cssom-set-property',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
 import { onMessage, sendToTab } from '@/shared/messaging';
 import {
+  createComputedStyleDiffRecords,
   createExecutionContextRecords,
   createMutationRecords,
   createObservedRootRecords,
@@ -10,6 +11,7 @@ import { installMainWorldRecorder } from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
+  RecorderComputedStyleDiffsPayload,
   RecorderObservedRootsPayload,
   RecorderContextsPayload,
   RecorderMutationsPayload,
@@ -232,6 +234,23 @@ onMessage(async (message) => {
 
       await sessionStore.appendStyleChanges(
         createStyleChangeRecords(session.sessionId, payload.styleChanges)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_COMPUTED_STYLE_DIFFS': {
+      const payload = message.payload as RecorderComputedStyleDiffsPayload;
+      const session = await sessionStore.getCurrent();
+      if (!hasMatchingActivationToken(session, payload.activationToken) || payload.diffs.length === 0) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendComputedStyleDiffs(
+        createComputedStyleDiffRecords(session.sessionId, payload.diffs)
       );
       await broadcastStatus();
 

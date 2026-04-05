@@ -48,6 +48,7 @@ function createTestWindow(): Window {
   return {
     document: testDocument,
     postMessage: vi.fn(),
+    getComputedStyle: window.getComputedStyle.bind(window),
   } as unknown as Window;
 }
 
@@ -629,6 +630,168 @@ describe('installMainWorldRecorder', () => {
 
     expect(styleMessages.length).toBeGreaterThan(0);
     expect(cssomChange).toMatchObject({
+      rootEventId: undefined,
+      contextId: undefined,
+    });
+  });
+
+  it('emits computed style diffs for tracked properties during cssom writes', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.style.setProperty('display', 'none');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-computed-cssom' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const diffMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_COMPUTED_STYLE_DIFFS');
+
+    const diffs = diffMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { diffs?: unknown[] };
+      }).payload;
+      return payload?.diffs ?? [];
+    });
+
+    expect(diffMessages.length).toBeGreaterThan(0);
+    expect(diffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'cssom-set-property',
+          property: 'display',
+          oldValue: 'block',
+          newValue: 'none',
+        }),
+      ])
+    );
+  });
+
+  it('emits computed style diffs for classList mutators inside the selected scope', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        if (property === 'display') {
+          return element.classList.contains('is-hidden') ? 'none' : 'block';
+        }
+
+        if (property === 'visibility') {
+          return 'visible';
+        }
+
+        return '';
+      },
+    })) as unknown as Window['getComputedStyle'];
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.classList.add('is-hidden');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-computed-classlist' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const diffMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_COMPUTED_STYLE_DIFFS');
+
+    const diffs = diffMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { diffs?: { source?: string; property?: string }[] };
+      }).payload;
+      return payload?.diffs ?? [];
+    });
+
+    expect(diffMessages.length).toBeGreaterThan(0);
+    expect(diffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'class-change',
+          property: 'display',
+        }),
+      ])
+    );
+  });
+
+  it('does not guess computed diff attribution after the active task ends', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-computed-late' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    postMessage.mockClear();
+
+    selectedRoot.setAttribute('style', 'display: none;');
+    await Promise.resolve();
+
+    const diffMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_COMPUTED_STYLE_DIFFS');
+
+    const diffs = diffMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { diffs?: { rootEventId?: string; contextId?: string }[] };
+      }).payload;
+      return payload?.diffs ?? [];
+    });
+
+    expect(diffMessages.length).toBeGreaterThan(0);
+    expect(diffs[0]).toMatchObject({
       rootEventId: undefined,
       contextId: undefined,
     });

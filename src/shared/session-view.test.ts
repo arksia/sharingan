@@ -18,10 +18,12 @@ function createSnapshot(
       asyncContextCount: 0,
       mutationCount: 0,
       styleChangeCount: 0,
+      computedStyleDiffCount: 0,
       recentAsyncContextKinds: [],
       recentRootEvents: [],
       recentMutations: [],
       recentStyleChanges: [],
+      recentComputedStyleDiffs: [],
     },
     ...overrides,
   };
@@ -323,6 +325,93 @@ describe('buildSessionViewModel', () => {
           propertyLabel: 'class',
           targetLabel: 'node-2',
           timeLabel: '10:04:09.111',
+          attributionLabel: 'Attributed',
+        },
+      ],
+    });
+  });
+
+  it('builds computed style diagnostics for recent recorder changes', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        phaseLabel: 'Milestone 6 computed style diff foundation',
+        session: {
+          sessionId: 'session-5',
+          tabId: 6,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+        },
+        recorder: {
+          bootstrapped: true,
+          observedRootCount: 1,
+          observedNodeCount: 10,
+          rootEventCount: 1,
+          contextCount: 2,
+          asyncContextCount: 1,
+          mutationCount: 2,
+          styleChangeCount: 2,
+          computedStyleDiffCount: 3,
+          recentAsyncContextKinds: ['message-channel'],
+          recentRootEvents: [],
+          recentMutations: [],
+          recentStyleChanges: [],
+          recentComputedStyleDiffs: [
+            {
+              computedStyleDiffId: 'computed-diff-3',
+              source: 'cssom-set-property',
+              property: 'display',
+              oldValue: 'block',
+              newValue: 'none',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 10, 123),
+              targetLabel: 'node-3',
+              hasAttribution: false,
+            },
+            {
+              computedStyleDiffId: 'computed-diff-2',
+              source: 'class-change',
+              property: 'opacity',
+              oldValue: '1',
+              newValue: '0',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 111),
+              targetLabel: 'node-2',
+              hasAttribution: true,
+            },
+          ],
+        } as SessionStatusSnapshot['recorder'],
+      }),
+      translator
+    );
+
+    expect(view.phaseLabel).toBe('Milestone 6 computed style diff foundation');
+    expect(view.metrics[6]).toEqual({ label: 'Computed Diffs', value: '3' });
+    expect(
+      (
+        view as unknown as {
+          computedStyleSummary: {
+            computedStyleDiffCount: string;
+            attributedCount: string;
+            stateLabel: string;
+            note: string;
+            recentDiffs: Array<{ propertyLabel: string; attributionLabel: string }>;
+          };
+        }
+      ).computedStyleSummary
+    ).toMatchObject({
+      computedStyleDiffCount: '3',
+      attributedCount: '1',
+      stateLabel: 'Computed style diff active',
+      note: 'Tracked computed properties are sampled only for directly affected nodes and supported mutators.',
+      recentDiffs: [
+        {
+          propertyLabel: 'display',
+          attributionLabel: 'Unattributed',
+        },
+        {
+          propertyLabel: 'opacity',
           attributionLabel: 'Attributed',
         },
       ],
