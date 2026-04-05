@@ -14,6 +14,7 @@ let selectedRoot:
       selection: RootSelectionPayload;
     }
   | null = null;
+const ROOT_CAPTURE_ACTIVATION_TOKEN_ATTRIBUTE = 'data-sharingan-activation-token';
 
 function stopTargetSelection(): void {
   picker?.disable();
@@ -32,6 +33,10 @@ function activateSelectedRoot(payload: RootCaptureActivationPayload): CommandRes
     };
   }
 
+  selectedRoot.element.setAttribute(
+    ROOT_CAPTURE_ACTIVATION_TOKEN_ATTRIBUTE,
+    payload.activationToken
+  );
   selectedRoot.element.dispatchEvent(
     // Reuse the picked element instead of re-querying the page.
     new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
@@ -40,6 +45,7 @@ function activateSelectedRoot(payload: RootCaptureActivationPayload): CommandRes
       detail: payload,
     })
   );
+  selectedRoot.element.removeAttribute(ROOT_CAPTURE_ACTIVATION_TOKEN_ATTRIBUTE);
 
   return { success: true };
 }

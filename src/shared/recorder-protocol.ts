@@ -1,4 +1,6 @@
 import type {
+  RecorderContextsPayload,
+  RecorderMutationsPayload,
   RecorderObservedRootsPayload,
   RecorderReadyPayload,
   RecorderRootEventsPayload,
@@ -22,6 +24,16 @@ export type MainWorldRecorderMessage =
       source: typeof MAIN_WORLD_MESSAGE_SOURCE;
       type: 'RECORDER_ROOT_EVENTS';
       payload: RecorderRootEventsPayload;
+    }
+  | {
+      source: typeof MAIN_WORLD_MESSAGE_SOURCE;
+      type: 'RECORDER_CONTEXTS';
+      payload: RecorderContextsPayload;
+    }
+  | {
+      source: typeof MAIN_WORLD_MESSAGE_SOURCE;
+      type: 'RECORDER_MUTATIONS';
+      payload: RecorderMutationsPayload;
     };
 
 export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRecorderMessage {
@@ -37,6 +49,8 @@ export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRe
   return (
     message.type === 'RECORDER_READY' ||
     message.type === 'RECORDER_OBSERVED_ROOTS' ||
-    message.type === 'RECORDER_ROOT_EVENTS'
+    message.type === 'RECORDER_ROOT_EVENTS' ||
+    message.type === 'RECORDER_CONTEXTS' ||
+    message.type === 'RECORDER_MUTATIONS'
   );
 }

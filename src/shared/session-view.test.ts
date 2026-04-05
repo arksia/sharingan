@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from './i18n';
 import { buildSessionViewModel } from './session-view';
 import type { SessionStatusSnapshot } from './types';
 
@@ -7,14 +8,18 @@ function createSnapshot(
 ): SessionStatusSnapshot {
   return {
     session: null,
-    phaseLabel: 'Milestone 2 root event foundation',
+    phaseLabel: 'Milestone 3 async context propagation',
     recorder: {
       bootstrapped: false,
       observedRootCount: 0,
       observedNodeCount: 0,
       rootEventCount: 0,
       contextCount: 0,
+      asyncContextCount: 0,
+      mutationCount: 0,
+      recentAsyncContextKinds: [],
       recentRootEvents: [],
+      recentMutations: [],
     },
     ...overrides,
   };
@@ -22,7 +27,8 @@ function createSnapshot(
 
 describe('buildSessionViewModel', () => {
   it('describes waiting, recording, and captured states for the UI', () => {
-    const idle = buildSessionViewModel(createSnapshot());
+    const translator = createTranslator('en');
+    const idle = buildSessionViewModel(createSnapshot(), translator);
     expect(idle.stageLabel).toBe('Idle');
     expect(idle.stageTone).toBe('muted');
 
@@ -35,7 +41,8 @@ describe('buildSessionViewModel', () => {
           startedAt: 1,
           instrumentationHealth: 'selection-only',
         },
-      })
+      }),
+      translator
     );
     expect(selecting.stageLabel).toBe('Selecting Root');
     expect(selecting.stageDescription).toContain('page target');
@@ -51,7 +58,8 @@ describe('buildSessionViewModel', () => {
           targetRootSelectorPreview: 'body > section#app',
           instrumentationHealth: 'planned',
         },
-      })
+      }),
+      translator
     );
     expect(waitingRecorder.stageLabel).toBe('Awaiting Recorder');
     expect(waitingRecorder.scopeLabel).toBe('Target root only');
@@ -72,7 +80,9 @@ describe('buildSessionViewModel', () => {
           observedRootCount: 3,
           observedNodeCount: 18,
           rootEventCount: 2,
-          contextCount: 2,
+          contextCount: 5,
+          asyncContextCount: 3,
+          recentAsyncContextKinds: ['promise-then', 'timeout', 'microtask'],
           recentRootEvents: [
             {
               eventId: 'event-2',
@@ -88,19 +98,155 @@ describe('buildSessionViewModel', () => {
             },
           ],
         },
-      })
+      }),
+      translator
     );
     expect(captured.stageLabel).toBe('Capturing Timeline');
+    expect(captured.phaseLabel).toBe('Milestone 3 async context propagation');
+    expect(captured.sessionStatusLabel).toBe('Recording');
     expect(captured.scopeLabel).toBe('1 target + 2 shadow roots');
     expect(captured.metrics[0]).toEqual({ label: 'Observed Roots', value: '3' });
     expect(captured.metrics[1]).toEqual({ label: 'Observed Nodes', value: '18' });
     expect(captured.metrics[2]).toEqual({ label: 'Root Events', value: '2' });
-    expect(captured.metrics[3]).toEqual({ label: 'Contexts', value: '2' });
+    expect(captured.metrics[3]).toEqual({ label: 'Contexts', value: '5' });
     expect(captured.recentRootEvents[0]).toMatchObject({
       eventId: 'event-2',
       type: 'input',
       targetLabel: 'input#name',
       timeLabel: '10:04:05.123',
+    });
+    expect(captured.asyncSummary).toEqual({
+      asyncContextCount: '3',
+      totalContextCount: '5',
+      recentKinds: ['Promise.then', 'setTimeout', 'queueMicrotask'],
+      stateLabel: 'Async propagation observed',
+      note:
+        'First-hop async evidence is shown here. Matching DOM mutations appear below when attribution is available.',
+    });
+    expect(captured.signalSummary.rootEvents).toEqual([
+      {
+        eventId: 'event-2',
+        type: 'input',
+        targetLabel: 'input#name',
+        timeLabel: '10:04:05.123',
+      },
+      {
+        eventId: 'event-1',
+        type: 'click',
+        targetLabel: 'button#save',
+        timeLabel: '10:04:01.009',
+      },
+    ]);
+    expect(captured.signalSummary.asyncKinds).toEqual([
+      'Promise.then',
+      'setTimeout',
+      'queueMicrotask',
+    ]);
+  });
+
+  it('localizes session view strings for zh-CN', () => {
+    const translator = createTranslator('zh-CN');
+    const localized = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-2',
+          tabId: 3,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'planned',
+        },
+        recorder: {
+          bootstrapped: true,
+          observedRootCount: 2,
+          observedNodeCount: 7,
+          rootEventCount: 1,
+          contextCount: 2,
+          asyncContextCount: 1,
+          recentAsyncContextKinds: ['raf'],
+          recentRootEvents: [],
+        },
+      }),
+      translator
+    );
+
+    expect(localized.phaseLabel).toBe('里程碑 3 异步上下文传播');
+    expect(localized.stageLabel).toBe('正在采集时间线');
+    expect(localized.sessionStatusLabel).toBe('记录中');
+    expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
+    expect(localized.metrics[0].label).toBe('Observed Roots');
+    expect(localized.asyncSummary.recentKinds).toEqual(['requestAnimationFrame']);
+  });
+
+  it('builds mutation diagnostics for recent recorder changes', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        phaseLabel: 'Milestone 4 mutation attribution foundation',
+        session: {
+          sessionId: 'session-3',
+          tabId: 4,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+        },
+        recorder: {
+          bootstrapped: true,
+          observedRootCount: 1,
+          observedNodeCount: 8,
+          rootEventCount: 1,
+          contextCount: 2,
+          asyncContextCount: 1,
+          mutationCount: 3,
+          recentAsyncContextKinds: ['timeout'],
+          recentRootEvents: [],
+          recentMutations: [
+            {
+              mutationId: 'mutation-3',
+              type: 'attributes',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 456),
+              targetLabel: 'node-3',
+              hasAttribution: false,
+            },
+            {
+              mutationId: 'mutation-2',
+              type: 'childList',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 8, 222),
+              targetLabel: 'node-2',
+              hasAttribution: true,
+            },
+          ],
+        },
+      }),
+      translator
+    );
+
+    expect(view.phaseLabel).toBe('Milestone 4 mutation attribution foundation');
+    expect(view.metrics[4]).toEqual({ label: 'Mutations', value: '3' });
+    expect(view.mutationSummary).toEqual({
+      mutationCount: '3',
+      attributedCount: '1',
+      stateLabel: 'Mutation attribution active',
+      note: 'DOM mutations are captured within the selected scope. Style causality is still pending.',
+      recentMutations: [
+        {
+          mutationId: 'mutation-3',
+          typeLabel: 'attributes',
+          targetLabel: 'node-3',
+          timeLabel: '10:04:09.456',
+          attributionLabel: 'Unattributed',
+        },
+        {
+          mutationId: 'mutation-2',
+          typeLabel: 'childList',
+          targetLabel: 'node-2',
+          timeLabel: '10:04:08.222',
+          attributionLabel: 'Attributed',
+        },
+      ],
     });
   });
 });

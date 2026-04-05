@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
+import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
 import { buildSessionViewModel } from '@/shared/session-view';
 import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 2 root event foundation',
+  phaseLabel: 'Milestone 4 mutation attribution foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
     observedNodeCount: 0,
     rootEventCount: 0,
     contextCount: 0,
+    asyncContextCount: 0,
+    mutationCount: 0,
+    recentAsyncContextKinds: [],
     recentRootEvents: [],
+    recentMutations: [],
   },
 };
 
@@ -20,6 +25,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<SessionStatusSnapshot>(EMPTY_SNAPSHOT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const translator = createTranslator();
 
   useEffect(() => {
     sendToBackground<undefined, SessionStatusSnapshot>('GET_SESSION_STATUS')
@@ -42,7 +48,7 @@ export default function App() {
   }, []);
 
   const session = snapshot.session;
-  const view = buildSessionViewModel(snapshot);
+  const view = buildSessionViewModel(snapshot, translator);
 
   async function handleStart(): Promise<void> {
     setBusy(true);
@@ -54,10 +60,12 @@ export default function App() {
       );
 
       if (!response.success) {
-        setError(response.error ?? 'Unable to start target selection.');
+        setError(response.error ?? translator.t('popup.error.startSelection'));
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to connect to the current page.');
+      setError(
+        reason instanceof Error ? reason.message : translator.t('popup.error.connectPage')
+      );
     } finally {
       setBusy(false);
     }
@@ -70,7 +78,9 @@ export default function App() {
     try {
       await sendToBackground<undefined, CommandResponse>('STOP_SESSION');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Failed to stop the current session.');
+      setError(
+        reason instanceof Error ? reason.message : translator.t('popup.error.stopSession')
+      );
     } finally {
       setBusy(false);
     }
@@ -80,8 +90,8 @@ export default function App() {
     <div className="popup-shell">
       <header className="popup-header">
         <div className="popup-title-block">
-          <p className="popup-eyebrow">Sharingan</p>
-          <h1>Capture Scope</h1>
+          <p className="popup-eyebrow">{translator.t('brand.name')}</p>
+          <h1>{translator.t('popup.title')}</h1>
           <p className="popup-subtitle">{view.stageDescription}</p>
         </div>
         <span className={`popup-status popup-status-${view.stageTone}`}>
@@ -91,11 +101,11 @@ export default function App() {
 
       <section className="popup-summary-band">
         <div>
-          <span className="popup-summary-label">Recorder</span>
+          <span className="popup-summary-label">{translator.t('popup.summary.recorder')}</span>
           <strong>{view.recorderLabel}</strong>
         </div>
         <div>
-          <span className="popup-summary-label">Scope</span>
+          <span className="popup-summary-label">{translator.t('popup.summary.scope')}</span>
           <strong>{view.scopeLabel}</strong>
         </div>
       </section>
@@ -110,19 +120,19 @@ export default function App() {
       </section>
 
       <section className="popup-card">
-        <h2>Target Root</h2>
+        <h2>{translator.t('popup.card.targetRoot')}</h2>
         {session?.targetRootLabel ? (
           <>
             <strong>{view.targetLabel}</strong>
             <code>{view.selectorPreview}</code>
           </>
         ) : (
-          <p>No target root selected yet.</p>
+          <p>{translator.t('popup.targetRoot.empty')}</p>
         )}
       </section>
 
       <section className="popup-card">
-        <h2>Capture Pipeline</h2>
+        <h2>{translator.t('popup.card.capturePipeline')}</h2>
         <div className="popup-step-list">
           {view.pipeline.map((step) => (
             <div key={step.label} className={`popup-step popup-step-${step.status}`}>
@@ -137,15 +147,15 @@ export default function App() {
       </section>
 
       <section className="popup-card">
-        <h2>Session Context</h2>
+        <h2>{translator.t('popup.card.sessionContext')}</h2>
         <div className="popup-context-grid">
           <div>
-            <span>Status</span>
-            <strong>{session?.status ?? 'idle'}</strong>
+            <span>{translator.t('popup.session.status')}</span>
+            <strong>{view.sessionStatusLabel}</strong>
           </div>
           <div>
-            <span>Phase</span>
-            <strong>{snapshot.phaseLabel}</strong>
+            <span>{translator.t('popup.session.phase')}</span>
+            <strong>{view.phaseLabel}</strong>
           </div>
         </div>
       </section>
@@ -154,10 +164,10 @@ export default function App() {
 
       <footer className="popup-actions">
         <button className="popup-button popup-button-primary" onClick={handleStart} disabled={busy}>
-          {busy ? 'Working...' : 'Choose Target Root'}
+          {busy ? translator.t('popup.button.working') : translator.t('popup.button.chooseRoot')}
         </button>
         <button className="popup-button" onClick={handleStop} disabled={busy}>
-          Stop Session
+          {translator.t('popup.button.stopSession')}
         </button>
       </footer>
     </div>

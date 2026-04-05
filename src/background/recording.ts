@@ -2,6 +2,8 @@ import { generateId } from '@/shared/messaging';
 import type {
   ExecutionContextDraft,
   ExecutionContextRecord,
+  MutationDraft,
+  MutationRecordLog,
   ObservedRootDraft,
   ObservedRootRecord,
   RootEventDraft,
@@ -40,16 +42,36 @@ export function createRootEventRecords(
 
 export function createExecutionContextRecords(
   sessionId: string,
-  contexts: ExecutionContextDraft[],
-  createId: (prefix: string) => string = (prefix) => generateId(prefix)
+  contexts: ExecutionContextDraft[]
 ): ExecutionContextRecord[] {
   return contexts.map((context) => ({
-    contextId: createId('context'),
+    contextId: context.contextId,
     sessionId,
     rootEventId: context.rootEventId,
     parentContextId: context.parentContextId,
     kind: context.kind,
     scheduledAt: context.scheduledAt,
     startedAt: context.startedAt,
+  }));
+}
+
+export function createMutationRecords(
+  sessionId: string,
+  mutations: MutationDraft[],
+  createId: (prefix: string) => string = (prefix) => generateId(prefix)
+): MutationRecordLog[] {
+  return mutations.map((mutation) => ({
+    mutationId: createId('mutation'),
+    sessionId,
+    rootEventId: mutation.rootEventId,
+    contextId: mutation.contextId,
+    timestamp: mutation.timestamp,
+    type: mutation.type,
+    targetNodeId: mutation.targetNodeKey,
+    addedNodeIds: mutation.addedNodeKeys,
+    removedNodeIds: mutation.removedNodeKeys,
+    attributeName: mutation.attributeName,
+    oldValue: mutation.oldValue,
+    newValue: mutation.newValue,
   }));
 }

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ExecutionContextRecord,
+  MutationDraft,
+  MutationRecordLog,
   ObservedRootDraft,
+  RecorderContextsPayload,
+  RecorderMutationsPayload,
   RecorderRootEventsPayload,
   RootEventRecord,
   SessionRecord,
@@ -13,6 +17,7 @@ const sendToTabMock = vi.fn();
 const createObservedRootRecordsMock = vi.fn();
 const createRootEventRecordsMock = vi.fn();
 const createExecutionContextRecordsMock = vi.fn();
+const createMutationRecordsMock = vi.fn();
 
 const sessionStore = {
   beginSelection: vi.fn(),
@@ -21,6 +26,7 @@ const sessionStore = {
   appendObservedRoots: vi.fn(),
   appendRootEvents: vi.fn(),
   appendExecutionContexts: vi.fn(),
+  appendMutations: vi.fn(),
   stopCurrent: vi.fn(),
   getCurrent: vi.fn(),
   getSnapshot: vi.fn(),
@@ -43,6 +49,7 @@ vi.mock('./recording', () => ({
   createObservedRootRecords: createObservedRootRecordsMock,
   createRootEventRecords: createRootEventRecordsMock,
   createExecutionContextRecords: createExecutionContextRecordsMock,
+  createMutationRecords: createMutationRecordsMock,
 }));
 
 vi.mock('@/shared/session-store', () => ({
@@ -68,14 +75,18 @@ function createRecordingSession(overrides: Partial<SessionRecord> = {}): Session
 function createSnapshot(): SessionStatusSnapshot {
   return {
     session: null,
-    phaseLabel: 'Milestone 2 root event foundation',
+    phaseLabel: 'Milestone 3 async context propagation',
     recorder: {
       bootstrapped: false,
       observedRootCount: 0,
       observedNodeCount: 0,
       rootEventCount: 0,
       contextCount: 0,
+      asyncContextCount: 0,
+      mutationCount: 0,
+      recentAsyncContextKinds: [],
       recentRootEvents: [],
+      recentMutations: [],
     },
   };
 }
@@ -142,6 +153,7 @@ describe('background message handling', () => {
       ],
       contexts: [
         {
+          contextId: 'context-1',
           rootEventId: 'event-1',
           kind: 'event-sync',
           startedAt: 101,
@@ -197,6 +209,7 @@ describe('background message handling', () => {
       ],
       contexts: [
         {
+          contextId: 'context-1',
           rootEventId: 'event-1',
           kind: 'event-sync',
           startedAt: 101,
@@ -229,6 +242,7 @@ describe('background message handling', () => {
       ],
       contexts: [
         {
+          contextId: 'context-1',
           rootEventId: 'event-1',
           kind: 'event-sync',
           startedAt: 101,
@@ -242,6 +256,147 @@ describe('background message handling', () => {
     expect(createExecutionContextRecordsMock).not.toHaveBeenCalled();
     expect(sessionStore.appendRootEvents).not.toHaveBeenCalled();
     expect(sessionStore.appendExecutionContexts).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('persists recorder contexts for the active activation token', async () => {
+    const payload: RecorderContextsPayload = {
+      activationToken: 'token-1',
+      contexts: [
+        {
+          contextId: 'context-1',
+          rootEventId: 'event-1',
+          kind: 'timeout',
+          scheduledAt: 100,
+          startedAt: 101,
+        },
+      ],
+    };
+
+    const executionContextRecords: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-1',
+        sessionId: 'session-1',
+        rootEventId: 'event-1',
+        kind: 'timeout',
+        scheduledAt: 100,
+        startedAt: 101,
+      },
+    ];
+
+    createExecutionContextRecordsMock.mockReturnValue(executionContextRecords);
+
+    const response = await dispatchMessage('RECORDER_CONTEXTS', payload);
+
+    expect(createExecutionContextRecordsMock).toHaveBeenCalledWith('session-1', payload.contexts);
+    expect(sessionStore.appendExecutionContexts).toHaveBeenCalledWith(executionContextRecords);
+    expect(response).toEqual({ success: true });
+  });
+
+  it('persists recorder mutations for the active activation token', async () => {
+    const payload: RecorderMutationsPayload = {
+      activationToken: 'token-1',
+      mutations: [
+        {
+          type: 'attributes',
+          timestamp: 102,
+          targetNodeKey: 'node-2',
+          rootEventId: 'event-1',
+          contextId: 'context-1',
+          attributeName: 'data-state',
+          oldValue: 'idle',
+          newValue: 'busy',
+        } satisfies MutationDraft,
+      ],
+    };
+
+    const mutationRecords: MutationRecordLog[] = [
+      {
+        mutationId: 'mutation-1',
+        sessionId: 'session-1',
+        type: 'attributes',
+        timestamp: 102,
+        targetNodeId: 'node-2',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        attributeName: 'data-state',
+        oldValue: 'idle',
+        newValue: 'busy',
+      },
+    ];
+
+    createMutationRecordsMock.mockReturnValue(mutationRecords);
+
+    const response = await dispatchMessage('RECORDER_MUTATIONS', payload);
+
+    expect(createMutationRecordsMock).toHaveBeenCalledWith('session-1', payload.mutations);
+    expect(sessionStore.appendMutations).toHaveBeenCalledWith(mutationRecords);
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores recorder contexts from a stale activation token', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const payload: RecorderContextsPayload = {
+      activationToken: 'token-stale',
+      contexts: [
+        {
+          contextId: 'context-1',
+          rootEventId: 'event-1',
+          kind: 'event-sync',
+          startedAt: 101,
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_CONTEXTS', payload);
+
+    expect(createExecutionContextRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendExecutionContexts).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores recorder contexts after the session stops', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ status: 'stopped' }));
+
+    const payload: RecorderContextsPayload = {
+      activationToken: 'token-1',
+      contexts: [
+        {
+          contextId: 'context-1',
+          rootEventId: 'event-1',
+          kind: 'event-sync',
+          startedAt: 101,
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_CONTEXTS', payload);
+
+    expect(createExecutionContextRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendExecutionContexts).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores recorder mutations from a stale activation token', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const payload: RecorderMutationsPayload = {
+      activationToken: 'token-stale',
+      mutations: [
+        {
+          type: 'childList',
+          timestamp: 103,
+          targetNodeKey: 'node-3',
+          addedNodeKeys: ['node-4'],
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_MUTATIONS', payload);
+
+    expect(createMutationRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendMutations).not.toHaveBeenCalled();
     expect(response).toEqual({ success: true });
   });
 

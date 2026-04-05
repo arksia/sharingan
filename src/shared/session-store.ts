@@ -1,6 +1,8 @@
 import { generateId } from './messaging';
 import type {
+  AsyncContextKind,
   ExecutionContextRecord,
+  MutationRecordLog,
   ObservedRootRecord,
   RecorderSummary,
   RootEventRecord,
@@ -10,7 +12,7 @@ import type {
   SessionStatusSnapshot,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 2 root event foundation';
+const PHASE_LABEL = 'Milestone 4 mutation attribution foundation';
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';
@@ -66,7 +68,11 @@ function createEmptyRecorderSummary(): RecorderSummary {
     observedNodeCount: 0,
     rootEventCount: 0,
     contextCount: 0,
+    asyncContextCount: 0,
+    mutationCount: 0,
+    recentAsyncContextKinds: [],
     recentRootEvents: [],
+    recentMutations: [],
   };
 }
 
@@ -82,6 +88,10 @@ function executionContextsKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.execution-contexts`;
 }
 
+function mutationsKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.mutations`;
+}
+
 function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
   return rootEvents
     .slice()
@@ -92,6 +102,36 @@ function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['
       type: event.type,
       timestamp: event.timestamp,
       targetLabel: event.targetLabel,
+    }));
+}
+
+function buildRecentAsyncContextKinds(
+  contexts: ExecutionContextRecord[]
+): RecorderSummary['recentAsyncContextKinds'] {
+  return contexts
+    .filter(
+      (context): context is ExecutionContextRecord & { kind: AsyncContextKind } =>
+        context.kind !== 'event-sync'
+    )
+    .slice()
+    .sort((left, right) => right.startedAt - left.startedAt)
+    .slice(0, 20)
+    .map((context) => context.kind);
+}
+
+function buildRecentMutations(
+  mutations: MutationRecordLog[]
+): RecorderSummary['recentMutations'] {
+  return mutations
+    .slice()
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 20)
+    .map((mutation) => ({
+      mutationId: mutation.mutationId,
+      type: mutation.type,
+      timestamp: mutation.timestamp,
+      targetLabel: mutation.targetNodeId,
+      hasAttribution: Boolean(mutation.rootEventId || mutation.contextId),
     }));
 }
 
@@ -154,6 +194,7 @@ export function createSessionStore({
         await adapter.set(observedRootsKey(session.sessionId), [] as ObservedRootRecord[]);
         await adapter.set(rootEventsKey(session.sessionId), [] as RootEventRecord[]);
         await adapter.set(executionContextsKey(session.sessionId), [] as ExecutionContextRecord[]);
+        await adapter.set(mutationsKey(session.sessionId), [] as MutationRecordLog[]);
         return session;
       });
     },
@@ -273,6 +314,33 @@ export function createSessionStore({
         await setRecorderSummary({
           ...summary,
           contextCount: next.length,
+          asyncContextCount: next.filter((context) => context.kind !== 'event-sync').length,
+          recentAsyncContextKinds: buildRecentAsyncContextKinds(next),
+        });
+      });
+    },
+
+    async appendMutations(mutations: MutationRecordLog[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || mutations.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(mutations, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = mutationsKey(currentSession.sessionId);
+        const existing = (await adapter.get<MutationRecordLog[]>(key)) ?? [];
+        const next = existing.concat(mutations);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          mutationCount: next.length,
+          recentMutations: buildRecentMutations(next),
         });
       });
     },

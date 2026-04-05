@@ -1,6 +1,7 @@
 import { onMessage, sendToTab } from '@/shared/messaging';
 import {
   createExecutionContextRecords,
+  createMutationRecords,
   createObservedRootRecords,
   createRootEventRecords,
 } from './recording';
@@ -9,6 +10,8 @@ import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
   RecorderObservedRootsPayload,
+  RecorderContextsPayload,
+  RecorderMutationsPayload,
   RecorderRootEventsPayload,
   RootCaptureActivationPayload,
   RootSelectionPayload,
@@ -176,6 +179,40 @@ onMessage(async (message) => {
       );
       await sessionStore.appendExecutionContexts(
         createExecutionContextRecords(session.sessionId, payload.contexts)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_CONTEXTS': {
+      const payload = message.payload as RecorderContextsPayload;
+      const session = await sessionStore.getCurrent();
+      if (!hasMatchingActivationToken(session, payload.activationToken) || payload.contexts.length === 0) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendExecutionContexts(
+        createExecutionContextRecords(session.sessionId, payload.contexts)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_MUTATIONS': {
+      const payload = message.payload as RecorderMutationsPayload;
+      const session = await sessionStore.getCurrent();
+      if (!hasMatchingActivationToken(session, payload.activationToken) || payload.mutations.length === 0) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendMutations(
+        createMutationRecords(session.sessionId, payload.mutations)
       );
       await broadcastStatus();
 

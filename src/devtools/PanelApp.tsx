@@ -1,23 +1,29 @@
 import { useEffect, useState } from 'react';
+import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
 import { buildSessionViewModel } from '@/shared/session-view';
 import type { SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 2 root event foundation',
+  phaseLabel: 'Milestone 4 mutation attribution foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
     observedNodeCount: 0,
     rootEventCount: 0,
     contextCount: 0,
+    asyncContextCount: 0,
+    mutationCount: 0,
+    recentAsyncContextKinds: [],
     recentRootEvents: [],
+    recentMutations: [],
   },
 };
 
 export default function PanelApp() {
   const [snapshot, setSnapshot] = useState<SessionStatusSnapshot>(EMPTY_SNAPSHOT);
+  const translator = createTranslator();
 
   useEffect(() => {
     sendToBackground<undefined, SessionStatusSnapshot>('GET_SESSION_STATUS')
@@ -39,20 +45,19 @@ export default function PanelApp() {
     return removeListener;
   }, []);
 
-  const { session } = snapshot;
-  const view = buildSessionViewModel(snapshot);
+  const view = buildSessionViewModel(snapshot, translator);
   const latestRootEvent = view.recentRootEvents[0] ?? null;
 
   return (
     <div className="panel-shell">
       <header className="panel-header">
         <div>
-          <p className="eyebrow">Sharingan</p>
-          <h1>Recorder Workspace</h1>
+          <p className="eyebrow">{translator.t('brand.name')}</p>
+          <h1>{translator.t('panel.title')}</h1>
           <p className="panel-subtitle">{view.stageDescription}</p>
         </div>
         <div className="status-stack">
-          <span className="status-pill">{snapshot.phaseLabel}</span>
+          <span className="status-pill">{view.phaseLabel}</span>
           <span className={`status-pill status-${view.stageTone}`}>
             {view.stageLabel}
           </span>
@@ -62,21 +67,21 @@ export default function PanelApp() {
       <main className="panel-columns">
         <section className="panel-column">
           <div className="column-header">
-            <h2>Session</h2>
-            <span className="column-meta">Scope and entry events</span>
+            <h2>{translator.t('panel.header.session')}</h2>
+            <span className="column-meta">{translator.t('panel.meta.scopeAndEntryEvents')}</span>
           </div>
           <div className="panel-card panel-card-highlight">
-            <span className="card-label">Target Root</span>
+            <span className="card-label">{translator.t('panel.card.targetRoot')}</span>
             <strong>{view.targetLabel}</strong>
             <code>{view.selectorPreview}</code>
           </div>
           <div className="panel-card">
-            <span className="card-label">Recorder State</span>
+            <span className="card-label">{translator.t('panel.card.recorderState')}</span>
             <strong>{view.recorderLabel}</strong>
             <p>{view.scopeLabel}</p>
           </div>
           <div className="panel-card">
-            <span className="card-label">Recent Root Events</span>
+            <span className="card-label">{translator.t('panel.card.recentRootEvents')}</span>
             <div className="timeline-list">
               {view.recentRootEvents.length > 0 ? (
                 view.recentRootEvents.map((event) => (
@@ -90,14 +95,14 @@ export default function PanelApp() {
                 ))
               ) : (
                 <div className="timeline-empty">
-                  <strong>No root events yet</strong>
-                  <p>Interact with the selected scope to seed the first event timeline entry.</p>
+                  <strong>{translator.t('panel.empty.noRootEvents')}</strong>
+                  <p>{translator.t('panel.empty.interactToSeed')}</p>
                 </div>
               )}
             </div>
           </div>
           <div className="panel-card">
-            <span className="card-label">Pipeline</span>
+            <span className="card-label">{translator.t('panel.card.pipeline')}</span>
             <div className="pipeline-list">
               {view.pipeline.map((step) => (
                 <div key={step.label} className={`pipeline-item pipeline-item-${step.status}`}>
@@ -114,8 +119,8 @@ export default function PanelApp() {
 
         <section className="panel-column panel-column-wide">
           <div className="column-header">
-            <h2>Timeline Summary</h2>
-            <span className="column-meta">Persisted recorder state</span>
+            <h2>{translator.t('panel.header.timelineSummary')}</h2>
+            <span className="column-meta">{translator.t('panel.meta.persistedRecorderState')}</span>
           </div>
           <div className="metric-strip">
             {view.metrics.map((metric) => (
@@ -127,63 +132,125 @@ export default function PanelApp() {
           </div>
           <div className="panel-card panel-stage-card">
             <div>
-              <span className="card-label">Capture Stage</span>
+              <span className="card-label">{translator.t('panel.card.captureStage')}</span>
               <strong>{view.stageLabel}</strong>
             </div>
             <p>{view.stageDescription}</p>
           </div>
           <div className="panel-card">
-            <span className="card-label">Latest Root Event</span>
+            <span className="card-label">{translator.t('panel.card.latestRootEvent')}</span>
             {latestRootEvent ? (
               <div className="details-table">
                 <div className="details-row">
-                  <span>Event Type</span>
+                  <span>{translator.t('panel.latest.eventType')}</span>
                   <strong>{latestRootEvent.type}</strong>
                 </div>
                 <div className="details-row">
-                  <span>Target Label</span>
+                  <span>{translator.t('panel.latest.targetLabel')}</span>
                   <strong>{latestRootEvent.targetLabel}</strong>
                 </div>
                 <div className="details-row">
-                  <span>Timestamp</span>
+                  <span>{translator.t('panel.latest.timestamp')}</span>
                   <strong>{latestRootEvent.timeLabel}</strong>
                 </div>
               </div>
             ) : (
-              <p>No root event has been persisted yet.</p>
+              <p>{translator.t('panel.empty.noRootEventPersisted')}</p>
             )}
           </div>
           <div className="panel-card">
-            <span className="card-label">Coverage</span>
+            <span className="card-label">{translator.t('panel.card.asyncPropagation')}</span>
             <div className="details-table">
               <div className="details-row">
-                <span>Selected Scope</span>
+                <span>{translator.t('panel.async.asyncContexts')}</span>
+                <strong>{view.asyncSummary.asyncContextCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.async.totalContexts')}</span>
+                <strong>{view.asyncSummary.totalContextCount}</strong>
+              </div>
+              <div className="details-row details-row-stack">
+                <span>{translator.t('panel.async.recentKinds')}</span>
+                {view.asyncSummary.recentKinds.length > 0 ? (
+                  <div className="context-kind-list">
+                    {view.asyncSummary.recentKinds.map((kind) => (
+                      <span key={kind} className="context-kind-chip">
+                        {kind}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <strong>{translator.t('panel.empty.noAsyncCallbacks')}</strong>
+                )}
+              </div>
+            </div>
+            <p>{view.asyncSummary.note}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.mutationDiagnostics')}</span>
+            <div className="details-table">
+              <div className="details-row">
+                <span>{translator.t('panel.mutation.total')}</span>
+                <strong>{view.mutationSummary.mutationCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.mutation.attributedRecent')}</span>
+                <strong>{view.mutationSummary.attributedCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.mutation.state')}</span>
+                <strong>{view.mutationSummary.stateLabel}</strong>
+              </div>
+            </div>
+            <div className="mutation-list">
+              {view.mutationSummary.recentMutations.length > 0 ? (
+                view.mutationSummary.recentMutations.map((mutation) => (
+                  <div key={mutation.mutationId} className="mutation-item">
+                    <div className="mutation-item-header">
+                      <span className="signal-badge">{mutation.typeLabel}</span>
+                      <time className="timeline-time">{mutation.timeLabel}</time>
+                    </div>
+                    <strong className="timeline-target">{mutation.targetLabel}</strong>
+                    <span className="mutation-attribution">{mutation.attributionLabel}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="signal-empty">{translator.t('panel.empty.noMutations')}</p>
+              )}
+            </div>
+            <p>{view.mutationSummary.note}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.coverage')}</span>
+            <div className="details-table">
+              <div className="details-row">
+                <span>{translator.t('panel.coverage.selectedScope')}</span>
                 <strong>{view.scopeLabel}</strong>
               </div>
               <div className="details-row">
-                <span>Session Status</span>
-                <strong>{session?.status ?? 'idle'}</strong>
+                <span>{translator.t('panel.coverage.sessionStatus')}</span>
+                <strong>{view.sessionStatusLabel}</strong>
               </div>
               <div className="details-row">
-                <span>Persistence Model</span>
-                <strong>Append-only timeline summary</strong>
+                <span>{translator.t('panel.coverage.persistenceModel')}</span>
+                <strong>{translator.t('panel.coverage.persistenceModelValue')}</strong>
               </div>
               <div className="details-row">
-                <span>Recorder World</span>
-                <strong>Main World</strong>
+                <span>{translator.t('panel.coverage.recorderWorld')}</span>
+                <strong>{translator.t('panel.coverage.recorderWorldValue')}</strong>
               </div>
             </div>
           </div>
           <div className="panel-card">
-            <span className="card-label">Current Coverage</span>
+            <span className="card-label">{translator.t('panel.card.currentCoverage')}</span>
             <div className="notes-list">
               <div className="note-item note-item-positive">
-                <strong>Included now</strong>
-                <p>Selected scope discovery, root event capture, and event-sync context persistence are active.</p>
+                <strong>{translator.t('panel.coverage.includedNow')}</strong>
+                <p>{translator.t('panel.coverage.includedNowValue')}</p>
               </div>
               <div className="note-item">
-                <strong>Next milestone</strong>
-                <p>Async propagation, mutation attribution, and style causality will build on this event timeline.</p>
+                <strong>{translator.t('panel.coverage.nextMilestone')}</strong>
+                <p>{translator.t('panel.coverage.nextMilestoneValue')}</p>
               </div>
             </div>
           </div>
@@ -191,49 +258,92 @@ export default function PanelApp() {
 
         <section className="panel-column">
           <div className="column-header">
-            <h2>Checks</h2>
-            <span className="column-meta">Read this state quickly</span>
+            <h2>{translator.t('panel.header.checks')}</h2>
+            <span className="column-meta">{translator.t('panel.meta.readStateQuickly')}</span>
           </div>
           <div className="panel-card">
-            <span className="card-label">Signal to confirm</span>
+            <span className="card-label">{translator.t('panel.card.signalToConfirm')}</span>
             <div className="notes-list">
               <div className="note-item note-item-positive">
-                <strong>Event landed</strong>
-                <p>A recent root event should appear on the left and increment the timeline metrics.</p>
+                <strong>{translator.t('panel.signal.eventLanded')}</strong>
+                <p>{translator.t('panel.signal.eventLandedValue')}</p>
               </div>
               <div className="note-item">
-                <strong>Context paired</strong>
-                <p>Context count should track root events because each event seeds one event-sync context.</p>
-              </div>
-            </div>
-          </div>
-          <div className="panel-card">
-            <span className="card-label">Immediate checks</span>
-            <div className="notes-list">
-              <div className="note-item">
-                <strong>Target root</strong>
-                <p>Confirm the selected label matches the area you want to analyze.</p>
-              </div>
-              <div className="note-item">
-                <strong>Shadow coverage</strong>
-                <p>Observed roots greater than 1 means nested open shadow DOM has been included.</p>
-              </div>
-              <div className="note-item">
-                <strong>Root event flow</strong>
-                <p>If counts stay at zero after interaction, confirm the click happened inside the selected scope.</p>
+                <strong>{translator.t('panel.signal.asyncChain')}</strong>
+                <p>{translator.t('panel.signal.asyncChainValue')}</p>
               </div>
             </div>
           </div>
           <div className="panel-card">
-            <span className="card-label">Current limits</span>
+            <span className="card-label">{translator.t('panel.card.recentSignals')}</span>
+            <div className="signal-grid">
+              <div className="signal-column">
+                <strong className="signal-heading">{translator.t('panel.signal.rootEvents')}</strong>
+                <div className="signal-list">
+                  {view.signalSummary.rootEvents.length > 0 ? (
+                    view.signalSummary.rootEvents.map((event) => (
+                      <div key={event.eventId} className="signal-item">
+                        <div className="signal-item-header">
+                          <span className="signal-badge">{event.type}</span>
+                          <time className="timeline-time">{event.timeLabel}</time>
+                        </div>
+                        <strong className="timeline-target">{event.targetLabel}</strong>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="signal-empty">{translator.t('panel.empty.noRecentRootEvents')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="signal-column">
+                <strong className="signal-heading">{translator.t('panel.signal.asyncContexts')}</strong>
+                <div className="signal-list">
+                  {view.signalSummary.asyncKinds.length > 0 ? (
+                    view.signalSummary.asyncKinds.map((kind, index) => (
+                      <div key={`${kind}-${index}`} className="signal-item signal-item-compact">
+                        <span className="context-kind-chip">{kind}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="signal-empty">
+                      {translator.t('panel.empty.noRecentAsyncContexts')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.immediateChecks')}</span>
             <div className="notes-list">
               <div className="note-item">
-                <strong>Included now</strong>
-                <p>Root events, event-sync contexts, and timeline summary are available for the selected scope.</p>
+                <strong>{translator.t('panel.check.targetRoot')}</strong>
+                <p>{translator.t('panel.check.targetRootValue')}</p>
               </div>
               <div className="note-item">
-                <strong>Next milestones</strong>
-                <p>Async propagation, mutation attribution, and style causality will layer onto this timeline later.</p>
+                <strong>{translator.t('panel.check.shadowCoverage')}</strong>
+                <p>{translator.t('panel.check.shadowCoverageValue')}</p>
+              </div>
+              <div className="note-item">
+                <strong>{translator.t('panel.check.rootEventFlow')}</strong>
+                <p>{translator.t('panel.check.rootEventFlowValue')}</p>
+              </div>
+              <div className="note-item">
+                <strong>{translator.t('panel.check.asyncEvidence')}</strong>
+                <p>{translator.t('panel.check.asyncEvidenceValue')}</p>
+              </div>
+            </div>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.currentLimits')}</span>
+            <div className="notes-list">
+              <div className="note-item">
+                <strong>{translator.t('panel.limit.includedNow')}</strong>
+                <p>{translator.t('panel.limit.includedNowValue')}</p>
+              </div>
+              <div className="note-item">
+                <strong>{translator.t('panel.limit.stillMissing')}</strong>
+                <p>{translator.t('panel.limit.stillMissingValue')}</p>
               </div>
             </div>
           </div>

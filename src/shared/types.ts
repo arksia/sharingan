@@ -35,7 +35,11 @@ export interface RecorderSummary {
   observedNodeCount: number;
   rootEventCount?: number;
   contextCount?: number;
+  asyncContextCount?: number;
+  mutationCount?: number;
+  recentAsyncContextKinds?: AsyncContextKind[];
   recentRootEvents?: RecorderTimelineSummaryItem[];
+  recentMutations?: RecorderMutationSummaryItem[];
 }
 
 export interface RootEventDraft {
@@ -47,9 +51,10 @@ export interface RootEventDraft {
 }
 
 export interface ExecutionContextDraft {
+  contextId: string;
   rootEventId: string;
   parentContextId?: string;
-  kind: ExecutionContextRecord['kind'];
+  kind: ExecutionContextKind;
   scheduledAt?: number;
   startedAt: number;
 }
@@ -60,11 +65,42 @@ export interface RecorderRootEventsPayload {
   contexts: ExecutionContextDraft[];
 }
 
+export interface RecorderContextsPayload {
+  activationToken: string;
+  contexts: ExecutionContextDraft[];
+}
+
+export interface MutationDraft {
+  rootEventId?: string;
+  contextId?: string;
+  timestamp: Timestamp;
+  type: 'childList' | 'attributes' | 'characterData';
+  targetNodeKey: string;
+  addedNodeKeys?: string[];
+  removedNodeKeys?: string[];
+  attributeName?: string;
+  oldValue?: string | null;
+  newValue?: string | null;
+}
+
+export interface RecorderMutationsPayload {
+  activationToken: string;
+  mutations: MutationDraft[];
+}
+
 export interface RecorderTimelineSummaryItem {
   eventId: string;
   type: string;
   timestamp: Timestamp;
   targetLabel: string;
+}
+
+export interface RecorderMutationSummaryItem {
+  mutationId: string;
+  type: MutationRecordLog['type'];
+  timestamp: Timestamp;
+  targetLabel: string;
+  hasAttribution: boolean;
 }
 
 export type ObservedRootKind = 'selected-root' | 'shadow-root';
@@ -101,17 +137,22 @@ export interface ExecutionContextRecord {
   sessionId: string;
   rootEventId: string;
   parentContextId?: string;
-  kind:
-    | 'event-sync'
-    | 'timeout'
-    | 'raf'
-    | 'promise-then'
-    | 'promise-catch'
-    | 'promise-finally'
-    | 'microtask';
+  kind: ExecutionContextKind;
   scheduledAt?: Timestamp;
   startedAt: Timestamp;
 }
+
+export type ExecutionContextKind =
+  | 'event-sync'
+  | 'timeout'
+  | 'raf'
+  | 'message-channel'
+  | 'promise-then'
+  | 'promise-catch'
+  | 'promise-finally'
+  | 'microtask';
+
+export type AsyncContextKind = Exclude<ExecutionContextKind, 'event-sync'>;
 
 export interface NodeRecord {
   nodeId: string;
@@ -167,6 +208,8 @@ export type MessageType =
   | 'RECORDER_READY'
   | 'RECORDER_OBSERVED_ROOTS'
   | 'RECORDER_ROOT_EVENTS'
+  | 'RECORDER_CONTEXTS'
+  | 'RECORDER_MUTATIONS'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';

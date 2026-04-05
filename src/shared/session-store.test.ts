@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSessionStore, type SessionStoreAdapter } from './session-store';
 import type {
   ExecutionContextRecord,
+  MutationRecordLog,
   ObservedRootRecord,
   RootEventRecord,
 } from './types';
@@ -158,6 +159,166 @@ describe('createSessionStore', () => {
       type: 'input',
       targetLabel: 'input#name',
     });
+    expect(recorder.asyncContextCount).toBe(0);
+    expect(recorder.recentAsyncContextKinds).toEqual([]);
+  });
+
+  it('tracks recent mutation diagnostics from persisted mutation logs', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 230;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(13);
+    await store.setSelectedRoot({
+      label: 'section#mutations',
+      selectorPreview: 'body > section#mutations',
+      activationToken: 'token-mutation',
+    });
+    await store.markRecorderBootstrapped();
+
+    const mutations: MutationRecordLog[] = Array.from({ length: 24 }, (_, index) => ({
+      mutationId: `mutation-${index + 1}`,
+      sessionId: session.sessionId,
+      timestamp: now + index,
+      type: index % 2 === 0 ? 'childList' : 'attributes',
+      targetNodeId: `node-${index + 1}`,
+      rootEventId: index % 3 === 0 ? `event-${index + 1}` : undefined,
+      contextId: index % 3 === 0 ? `context-${index + 1}` : undefined,
+      attributeName: index % 2 === 0 ? undefined : 'data-state',
+      newValue: index % 2 === 0 ? undefined : 'active',
+      oldValue: index % 2 === 0 ? undefined : 'idle',
+      addedNodeIds: index % 2 === 0 ? [`node-added-${index + 1}`] : undefined,
+    }));
+
+    await store.appendMutations(mutations);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recorder.mutationCount).toBe(24);
+    expect(snapshot.recorder.recentMutations).toHaveLength(20);
+    expect(snapshot.recorder.recentMutations?.[0]).toMatchObject({
+      mutationId: 'mutation-24',
+      type: 'attributes',
+      targetLabel: 'node-24',
+      hasAttribution: false,
+    });
+    expect(snapshot.recorder.recentMutations?.[1]?.timestamp).toBeGreaterThan(
+      snapshot.recorder.recentMutations?.[2]?.timestamp ?? 0
+    );
+  });
+
+  it('derives async context summary from persisted execution contexts', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 240;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(8);
+    await store.setSelectedRoot({
+      label: 'section#panel',
+      selectorPreview: 'body > section#panel',
+      activationToken: 'token-async',
+    });
+    await store.markRecorderBootstrapped();
+
+    const contexts: ExecutionContextRecord[] = [
+      {
+        contextId: 'context-sync-1',
+        sessionId: session.sessionId,
+        rootEventId: 'event-1',
+        kind: 'event-sync',
+        startedAt: now,
+      },
+      {
+        contextId: 'context-timeout-1',
+        sessionId: session.sessionId,
+        rootEventId: 'event-1',
+        parentContextId: 'context-sync-1',
+        kind: 'timeout',
+        startedAt: now + 2,
+      },
+      {
+        contextId: 'context-microtask-1',
+        sessionId: session.sessionId,
+        rootEventId: 'event-1',
+        parentContextId: 'context-sync-1',
+        kind: 'microtask',
+        startedAt: now + 1,
+      },
+      {
+        contextId: 'context-promise-1',
+        sessionId: session.sessionId,
+        rootEventId: 'event-1',
+        parentContextId: 'context-sync-1',
+        kind: 'promise-then',
+        startedAt: now + 3,
+      },
+    ];
+
+    await store.appendExecutionContexts(contexts);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recorder.contextCount).toBe(4);
+    expect(snapshot.recorder.asyncContextCount).toBe(3);
+    expect(snapshot.recorder.recentAsyncContextKinds).toEqual([
+      'promise-then',
+      'timeout',
+      'microtask',
+    ]);
+  });
+
+  it('keeps up to 20 recent async context kinds for diagnostics', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 260;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(11);
+    await store.setSelectedRoot({
+      label: 'section#panel',
+      selectorPreview: 'body > section#panel',
+      activationToken: 'token-diagnostics',
+    });
+    await store.markRecorderBootstrapped();
+
+    const asyncKinds = [
+      'timeout',
+      'microtask',
+      'promise-then',
+      'raf',
+      'promise-finally',
+      'promise-catch',
+    ] as const;
+
+    const contexts: ExecutionContextRecord[] = Array.from({ length: 24 }, (_, index) => ({
+      contextId: `context-${index + 1}`,
+      sessionId: session.sessionId,
+      rootEventId: 'event-1',
+      parentContextId: 'context-sync-1',
+      kind: asyncKinds[index % asyncKinds.length],
+      startedAt: now + index,
+    }));
+
+    await store.appendExecutionContexts(contexts);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recorder.asyncContextCount).toBe(24);
+    expect(snapshot.recorder.recentAsyncContextKinds).toHaveLength(20);
   });
 
   it('rejects root event and context appends when session is stale or mismatched', async () => {
@@ -290,6 +451,59 @@ describe('createSessionStore', () => {
     const stoppedSnapshot = await store.getSnapshot();
     expect(stoppedSnapshot.recorder.observedRootCount).toBe(0);
     expect(stoppedSnapshot.recorder.observedNodeCount).toBe(0);
+  });
+
+  it('rejects mutation appends when session is stale or stopped', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 340;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(12);
+    await store.setSelectedRoot({
+      label: 'section#root',
+      selectorPreview: 'body > section#root',
+      activationToken: 'token-6',
+    });
+    await store.markRecorderBootstrapped();
+
+    await store.appendMutations([
+      {
+        mutationId: 'mutation-stale',
+        sessionId: 'session-999',
+        timestamp: now,
+        type: 'childList',
+        targetNodeId: 'node-9',
+        addedNodeIds: ['node-10'],
+      },
+    ]);
+
+    let snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.mutationCount).toBe(0);
+    expect(snapshot.recorder.recentMutations).toEqual([]);
+
+    await store.stopCurrent();
+
+    await store.appendMutations([
+      {
+        mutationId: 'mutation-stopped',
+        sessionId: session.sessionId,
+        timestamp: now + 1,
+        type: 'attributes',
+        targetNodeId: 'node-11',
+        attributeName: 'data-state',
+        oldValue: 'idle',
+        newValue: 'busy',
+      },
+    ]);
+
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.mutationCount).toBe(0);
+    expect(snapshot.recorder.recentMutations).toEqual([]);
   });
 
   it('serializes recorder summary updates to avoid clobbering', async () => {

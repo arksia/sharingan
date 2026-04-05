@@ -218,7 +218,8 @@ select {
 .details-table,
 .pipeline-list,
 .notes-list,
-.timeline-list {
+.timeline-list,
+.mutation-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -237,8 +238,105 @@ select {
   font-size: 12px;
 }
 
+.details-row-stack {
+  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.2fr);
+}
+
 .details-row strong {
   font-size: 13px;
+}
+
+.context-kind-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.context-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #3a4653;
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: #18202a;
+  color: #d6dee7;
+  font-family: "SF Mono", "SFMono-Regular", "Roboto Mono", monospace;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.signal-column {
+  min-width: 0;
+}
+
+.signal-heading {
+  display: block;
+  margin-bottom: 8px;
+  color: #8490a0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.signal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.signal-item {
+  border: 1px solid #313b47;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1a2028;
+}
+
+.mutation-item {
+  border: 1px solid #313b47;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1a2028;
+}
+
+.signal-item-compact {
+  padding: 8px;
+}
+
+.signal-item-header,
+.mutation-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.signal-badge {
+  display: inline-flex;
+  align-items: center;
+  color: #74d4a8;
+  font-family: "SF Mono", "SFMono-Regular", "Roboto Mono", monospace;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.signal-empty {
+  color: #7f8a96;
+  font-size: 12px;
+}
+
+.mutation-attribution {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  color: #9fb0bf;
+  font-size: 12px;
 }
 
 .pipeline-item {
@@ -342,6 +440,10 @@ select {
   }
 
   .metric-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .signal-grid {
     grid-template-columns: 1fr;
   }
 

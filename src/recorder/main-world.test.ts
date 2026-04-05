@@ -57,6 +57,41 @@ afterEach(() => {
 });
 
 describe('installMainWorldRecorder', () => {
+  it('still activates after function serialization and reads the activation token from the target attribute', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-serialized');
+    testDocument.body.appendChild(selectedRoot);
+
+    const serializedInstallMainWorldRecorder = new Function(
+      `return (${installMainWorldRecorder.toString()});`
+    )() as typeof installMainWorldRecorder;
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    serializedInstallMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+      })
+    );
+
+    expect(postMessage).toHaveBeenNthCalledWith(
+      1,
+      {
+        source: MAIN_WORLD_MESSAGE_SOURCE,
+        type: 'RECORDER_READY',
+        payload: { activationToken: 'activation-serialized' },
+      },
+      '*'
+    );
+  });
+
   it('posts recorder ready and observed roots messages for the activated element', () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;
@@ -190,6 +225,235 @@ describe('installMainWorldRecorder', () => {
     expect(rootEventMessages).toHaveLength(0);
   });
 
+  it('emits mutation drafts for in-scope DOM changes during an active root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      const badge = testDocument.createElement('span');
+      badge.textContent = 'saved';
+      selectedRoot.appendChild(badge);
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-mutation-sync' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const rootEventMessage = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+      | {
+          payload?: {
+            rootEvents?: { eventId?: string }[];
+            contexts?: { contextId?: string; kind?: string }[];
+          };
+        }
+      | undefined;
+
+    expect(rootEventMessage).toBeDefined();
+
+    const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+    const contextId = rootEventMessage?.payload?.contexts?.find(
+      (context) => context.kind === 'event-sync'
+    )?.contextId;
+
+    const mutationMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_MUTATIONS');
+
+    expect(mutationMessages).toHaveLength(1);
+    expect(mutationMessages[0]).toMatchObject({
+      source: MAIN_WORLD_MESSAGE_SOURCE,
+      type: 'RECORDER_MUTATIONS',
+      payload: {
+        activationToken: 'activation-mutation-sync',
+        mutations: [
+          expect.objectContaining({
+            type: 'childList',
+            targetNodeKey: expect.any(String),
+            addedNodeKeys: [expect.any(String)],
+            rootEventId,
+            contextId,
+          }),
+        ],
+      },
+    });
+  });
+
+  it('does not guess mutation attribution after the event task has fully ended', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-mutation-late' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    postMessage.mockClear();
+
+    const lateNode = testDocument.createElement('p');
+    lateNode.textContent = 'late mutation';
+    selectedRoot.appendChild(lateNode);
+    await Promise.resolve();
+
+    const mutationMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_MUTATIONS');
+
+    expect(mutationMessages).toHaveLength(1);
+    expect(mutationMessages[0]).toMatchObject({
+      source: MAIN_WORLD_MESSAGE_SOURCE,
+      type: 'RECORDER_MUTATIONS',
+      payload: {
+        activationToken: 'activation-mutation-late',
+        mutations: [
+          expect.objectContaining({
+            type: 'childList',
+            targetNodeKey: expect.any(String),
+            addedNodeKeys: [expect.any(String)],
+          }),
+        ],
+      },
+    });
+    expect(
+      (mutationMessages[0] as {
+        payload?: { mutations?: { rootEventId?: string; contextId?: string }[] };
+      }).payload?.mutations?.[0]
+    ).toMatchObject({
+      rootEventId: undefined,
+      contextId: undefined,
+    });
+  });
+
+  it('keeps attribution when mutation observer delivery happens after event cleanup microtasks', async () => {
+    const nativeMutationObserver = globalThis.MutationObserver;
+    const observerCallbacks: MutationCallback[] = [];
+
+    class DeferredMutationObserver {
+      constructor(callback: MutationCallback) {
+        observerCallbacks.push(callback);
+      }
+
+      observe(): void {}
+
+      disconnect(): void {}
+    }
+
+    Object.assign(globalThis, {
+      MutationObserver: DeferredMutationObserver as unknown as typeof MutationObserver,
+    });
+
+    try {
+      const testWindow = createTestWindow();
+      const { document: testDocument } = testWindow;
+      const selectedRoot = testDocument.createElement('section');
+      const button = testDocument.createElement('button');
+      selectedRoot.appendChild(button);
+      testDocument.body.appendChild(selectedRoot);
+
+      const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+      installMainWorldRecorder(testWindow);
+      postMessage.mockClear();
+
+      selectedRoot.dispatchEvent(
+        new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+          bubbles: true,
+          composed: true,
+          detail: { activationToken: 'activation-deferred-mutation' },
+        })
+      );
+
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      await Promise.resolve();
+
+      const rootEventMessage = postMessage.mock.calls
+        .map(([message]) => message)
+        .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+        | {
+            payload?: {
+              rootEvents?: { eventId?: string }[];
+              contexts?: { contextId?: string; kind?: string }[];
+            };
+          }
+        | undefined;
+
+      const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+      const contextId = rootEventMessage?.payload?.contexts?.find(
+        (context) => context.kind === 'event-sync'
+      )?.contextId;
+
+      observerCallbacks[0]?.(
+        [
+          ({
+            type: 'attributes',
+            target: selectedRoot,
+            attributeName: 'data-state',
+            oldValue: null,
+          } as unknown as MutationRecord),
+        ],
+        {} as MutationObserver
+      );
+
+      const mutationMessages = postMessage.mock.calls
+        .map(([message]) => message)
+        .filter((message) => (message as { type?: string }).type === 'RECORDER_MUTATIONS');
+
+      expect(mutationMessages).toHaveLength(1);
+      expect(mutationMessages[0]).toMatchObject({
+        source: MAIN_WORLD_MESSAGE_SOURCE,
+        type: 'RECORDER_MUTATIONS',
+        payload: {
+          activationToken: 'activation-deferred-mutation',
+          mutations: [
+            expect.objectContaining({
+              type: 'attributes',
+              rootEventId,
+              contextId,
+            }),
+          ],
+        },
+      });
+    } finally {
+      Object.assign(globalThis, {
+        MutationObserver: nativeMutationObserver,
+      });
+    }
+  });
+
   it('includes one event-sync context with each root event payload', () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;
@@ -230,6 +494,310 @@ describe('installMainWorldRecorder', () => {
     expect(payload?.contexts).toHaveLength(1);
     expect(payload?.contexts?.[0]).toMatchObject({ kind: 'event-sync' });
     expect(payload?.contexts?.[0]?.rootEventId).toBe(payload?.rootEvents?.[0]?.eventId);
+  });
+
+  it('attempts to emit async context metadata for scheduled callbacks', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      setTimeout(() => {
+        // ensure the timeout callback runs
+      }, 0);
+      queueMicrotask(() => {
+        // track microtask scheduling
+      });
+      Promise.resolve().then(() => {
+        // track promise scheduling
+      });
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-async' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const rootEventMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS')
+      .filter((message) => {
+        const payload = (message as { payload?: { rootEvents?: { type?: string }[] } }).payload;
+        return payload?.rootEvents?.[0]?.type === 'click';
+      });
+
+    expect(rootEventMessages).toHaveLength(1);
+    const rootEventId = (rootEventMessages[0] as {
+      payload?: {
+        rootEvents?: { eventId?: string }[];
+        contexts?: { contextId?: string; kind?: string }[];
+      };
+    }).payload?.rootEvents?.[0]?.eventId;
+    const eventSyncContextId = (rootEventMessages[0] as {
+      payload?: {
+        rootEvents?: { eventId?: string }[];
+        contexts?: { contextId?: string; kind?: string }[];
+      };
+    }).payload?.contexts?.find((context) => context.kind === 'event-sync')?.contextId;
+
+    const contextMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_CONTEXTS');
+
+    expect(contextMessages.length).toBeGreaterThanOrEqual(3);
+
+    const contexts = contextMessages
+      .map((message) => {
+        const payload = (message as {
+          payload?: {
+            activationToken?: string;
+            contexts?: {
+              kind?: string;
+              contextId?: string;
+              parentContextId?: string;
+              rootEventId?: string;
+            }[];
+          };
+        }).payload;
+        return payload?.contexts ?? [];
+      })
+      .flat();
+
+    const ensureAsyncContext = (kind: 'timeout' | 'microtask' | 'promise-then') => {
+      const asyncContext = contexts.find((context) => context.kind === kind);
+      expect(asyncContext).toBeDefined();
+      expect(asyncContext).toMatchObject({
+        kind,
+        rootEventId,
+        contextId: expect.any(String),
+        parentContextId: eventSyncContextId,
+      });
+      expect(asyncContext?.parentContextId).toBe(eventSyncContextId);
+    };
+
+    ensureAsyncContext('timeout');
+    ensureAsyncContext('microtask');
+    ensureAsyncContext('promise-then');
+  });
+
+  it('attributes message channel callbacks scheduled during a root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const channel = new MessageChannel();
+
+    button.addEventListener('click', () => {
+      channel.port1.onmessage = () => {
+        selectedRoot.setAttribute('data-state', 'busy');
+      };
+      channel.port2.postMessage('tick');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-message-channel' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const rootEventMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS');
+    const rootEventId = (rootEventMessages[0] as {
+      payload?: { rootEvents?: { eventId?: string }[] };
+    }).payload?.rootEvents?.[0]?.eventId;
+
+    const emittedContexts = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_CONTEXTS')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: {
+            contexts?: {
+              contextId?: string;
+              rootEventId?: string;
+              kind?: string;
+            }[];
+          };
+        }).payload;
+        return payload?.contexts ?? [];
+      });
+
+    const messageChannelContext = emittedContexts.find(
+      (context) => context.kind === 'message-channel'
+    );
+    expect(messageChannelContext).toMatchObject({
+      kind: 'message-channel',
+      rootEventId,
+      contextId: expect.any(String),
+    });
+
+    const mutationMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_MUTATIONS');
+
+    expect(mutationMessages).toHaveLength(1);
+    expect(mutationMessages[0]).toMatchObject({
+      source: MAIN_WORLD_MESSAGE_SOURCE,
+      type: 'RECORDER_MUTATIONS',
+      payload: {
+        activationToken: 'activation-message-channel',
+        mutations: [
+          expect.objectContaining({
+            type: 'attributes',
+            rootEventId,
+            contextId: expect.any(String),
+          }),
+        ],
+      },
+    });
+  });
+
+  it('does not keep propagating nested async callbacks beyond the first async hop', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      setTimeout(() => {
+        setTimeout(() => {
+          // second timer should not be tracked as another propagated context
+        }, 0);
+      }, 0);
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-nested-timeout' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const emittedContexts = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_CONTEXTS')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: { contexts?: { kind?: string }[] };
+        }).payload;
+        return payload?.contexts ?? [];
+      });
+
+    expect(emittedContexts.filter((context) => context.kind === 'timeout')).toHaveLength(1);
+  });
+
+  it('does not keep attributing an existing raf loop after the root event propagation ends', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+      requestAnimationFrame: Window['requestAnimationFrame'];
+    };
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const rafQueue: FrameRequestCallback[] = [];
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+    testWindow.requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
+      rafQueue.push(callback);
+      return rafQueue.length;
+    });
+    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+    Object.assign(globalThis, {
+      requestAnimationFrame: testWindow.requestAnimationFrame,
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    function loop(): void {
+      testWindow.requestAnimationFrame(loop);
+    }
+
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+    });
+
+    try {
+      loop();
+
+      installMainWorldRecorder(testWindow);
+      postMessage.mockClear();
+
+      selectedRoot.dispatchEvent(
+        new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+          bubbles: true,
+          composed: true,
+          detail: { activationToken: 'activation-raf-loop' },
+        })
+      );
+
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      await Promise.resolve();
+
+      const firstFrame = rafQueue.shift();
+      expect(firstFrame).toBeDefined();
+      firstFrame?.(16);
+
+      const secondFrame = rafQueue.shift();
+      expect(secondFrame).toBeDefined();
+      secondFrame?.(32);
+
+      const contextMessages = postMessage.mock.calls
+        .map(([message]) => message)
+        .filter((message) => (message as { type?: string }).type === 'RECORDER_CONTEXTS');
+
+      expect(contextMessages).toHaveLength(0);
+    } finally {
+      Object.assign(globalThis, {
+        requestAnimationFrame: originalRequestAnimationFrame,
+      });
+    }
   });
 
   it('emits exactly one root event for shadow-root clicks', () => {

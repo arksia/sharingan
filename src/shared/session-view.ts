@@ -1,4 +1,9 @@
-import type { SessionStatusSnapshot } from './types';
+import {
+  createTranslator,
+  formatPhaseLabel,
+  type UiTranslator,
+} from './i18n';
+import type { AsyncContextKind, SessionStatusSnapshot } from './types';
 
 export type SessionTone = 'muted' | 'pending' | 'positive';
 export type SessionStepStatus = 'pending' | 'active' | 'done';
@@ -21,10 +26,41 @@ export interface SessionRecentRootEvent {
   timeLabel: string;
 }
 
+export interface SessionAsyncSummary {
+  asyncContextCount: string;
+  totalContextCount: string;
+  recentKinds: string[];
+  stateLabel: string;
+  note: string;
+}
+
+export interface SessionRecentMutation {
+  mutationId: string;
+  typeLabel: string;
+  targetLabel: string;
+  timeLabel: string;
+  attributionLabel: string;
+}
+
+export interface SessionMutationSummary {
+  mutationCount: string;
+  attributedCount: string;
+  recentMutations: SessionRecentMutation[];
+  stateLabel: string;
+  note: string;
+}
+
+export interface SessionSignalSummary {
+  rootEvents: SessionRecentRootEvent[];
+  asyncKinds: string[];
+}
+
 export interface SessionViewModel {
   stageLabel: string;
   stageTone: SessionTone;
   stageDescription: string;
+  phaseLabel: string;
+  sessionStatusLabel: string;
   targetLabel: string;
   selectorPreview: string;
   scopeLabel: string;
@@ -32,78 +68,132 @@ export interface SessionViewModel {
   metrics: SessionMetric[];
   pipeline: SessionPipelineStep[];
   recentRootEvents: SessionRecentRootEvent[];
+  asyncSummary: SessionAsyncSummary;
+  mutationSummary: SessionMutationSummary;
+  signalSummary: SessionSignalSummary;
 }
 
-function formatScopeLabel(observedRootCount: number, hasSelection: boolean): string {
+function formatScopeLabel(
+  observedRootCount: number,
+  hasSelection: boolean,
+  translator: UiTranslator
+): string {
   if (!hasSelection) {
-    return 'Not selected';
+    return translator.t('session.scope.notSelected');
   }
 
   if (observedRootCount <= 1) {
-    return 'Target root only';
+    return translator.t('session.scope.targetRootOnly');
   }
 
   const shadowRootCount = observedRootCount - 1;
-  return `1 target + ${shadowRootCount} shadow root${shadowRootCount === 1 ? '' : 's'}`;
+  return translator.t('session.scope.targetAndShadowRoots', {
+    count: shadowRootCount,
+  });
 }
 
 function formatTimeLabel(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(11, 23);
 }
 
-export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionViewModel {
+function formatAsyncKind(kind: AsyncContextKind, translator: UiTranslator): string {
+  switch (kind) {
+    case 'timeout':
+      return translator.t('session.async.timeout');
+    case 'raf':
+      return translator.t('session.async.raf');
+    case 'message-channel':
+      return translator.t('session.async.messageChannel');
+    case 'microtask':
+      return translator.t('session.async.microtask');
+    case 'promise-then':
+      return translator.t('session.async.promiseThen');
+    case 'promise-catch':
+      return translator.t('session.async.promiseCatch');
+    case 'promise-finally':
+      return translator.t('session.async.promiseFinally');
+  }
+}
+
+function formatMutationAttribution(hasAttribution: boolean, translator: UiTranslator): string {
+  return hasAttribution
+    ? translator.t('session.mutation.attributed')
+    : translator.t('session.mutation.unattributed');
+}
+
+export function buildSessionViewModel(
+  snapshot: SessionStatusSnapshot,
+  translator: UiTranslator = createTranslator()
+): SessionViewModel {
   const { session, recorder } = snapshot;
   const hasSelection = Boolean(session?.targetRootLabel);
   const rootEventCount = recorder.rootEventCount ?? 0;
   const contextCount = recorder.contextCount ?? 0;
+  const asyncContextCount = recorder.asyncContextCount ?? 0;
   const recentRootEvents = (recorder.recentRootEvents ?? []).map((event) => ({
     eventId: event.eventId,
     type: event.type,
     targetLabel: event.targetLabel,
     timeLabel: formatTimeLabel(event.timestamp),
   }));
+  const recentAsyncKinds = (recorder.recentAsyncContextKinds ?? []).map((kind) =>
+    formatAsyncKind(kind, translator)
+  );
+  const recentMutations = (recorder.recentMutations ?? []).map((mutation) => ({
+    mutationId: mutation.mutationId,
+    typeLabel: mutation.type,
+    targetLabel: mutation.targetLabel,
+    timeLabel: formatTimeLabel(mutation.timestamp),
+    attributionLabel: formatMutationAttribution(mutation.hasAttribution, translator),
+  }));
+  const mutationCount = recorder.mutationCount ?? 0;
+  const attributedRecentMutations = (recorder.recentMutations ?? []).filter(
+    (mutation) => mutation.hasAttribution
+  ).length;
 
-  let stageLabel = 'Idle';
+  let stageLabel = translator.t('session.stage.idle');
   let stageTone: SessionTone = 'muted';
-  let stageDescription = 'Choose a page target to begin recorder setup.';
+  let stageDescription = translator.t('session.stage.idleDesc');
 
   if (session?.status === 'selecting') {
-    stageLabel = 'Selecting Root';
+    stageLabel = translator.t('session.stage.selecting');
     stageTone = 'pending';
-    stageDescription = 'Pick the page target in the inspected tab.';
+    stageDescription = translator.t('session.stage.selectingDesc');
   } else if (session?.status === 'recording' && !recorder.bootstrapped) {
-    stageLabel = 'Awaiting Recorder';
+    stageLabel = translator.t('session.stage.awaitingRecorder');
     stageTone = 'pending';
-    stageDescription = 'The root is selected. Waiting for the page recorder to activate.';
+    stageDescription = translator.t('session.stage.awaitingRecorderDesc');
   } else if (session?.status === 'recording' && recorder.observedRootCount === 0) {
-    stageLabel = 'Recorder Ready';
+    stageLabel = translator.t('session.stage.recorderReady');
     stageTone = 'pending';
-    stageDescription = 'Recorder is active and waiting for the first observed scope batch.';
+    stageDescription = translator.t('session.stage.recorderReadyDesc');
   } else if (session?.status === 'recording' && rootEventCount > 0) {
-    stageLabel = 'Capturing Timeline';
+    stageLabel = translator.t('session.stage.capturingTimeline');
     stageTone = 'positive';
-    stageDescription = 'Root events and their initial execution contexts are being persisted.';
+    stageDescription = translator.t('session.stage.capturingTimelineDesc');
   } else if (session?.status === 'recording') {
-    stageLabel = 'Capturing Scope';
+    stageLabel = translator.t('session.stage.capturingScope');
     stageTone = 'positive';
-    stageDescription = 'Selected root and nested open shadow roots are being persisted.';
+    stageDescription = translator.t('session.stage.capturingScopeDesc');
   } else if (session?.status === 'stopped') {
-    stageLabel = 'Session Stopped';
+    stageLabel = translator.t('session.stage.stopped');
     stageTone = 'muted';
-    stageDescription = 'Capture is paused. Start a new target selection to continue.';
+    stageDescription = translator.t('session.stage.stoppedDesc');
   }
 
   const pipeline: SessionPipelineStep[] = [
     {
-      label: 'Select Root',
-      detail: hasSelection ? 'Target root is locked for this session.' : 'Waiting for a target root.',
+      label: translator.t('session.pipeline.selectRoot'),
+      detail: hasSelection
+        ? translator.t('session.pipeline.selectRootDone')
+        : translator.t('session.pipeline.selectRootPending'),
       status: hasSelection ? 'done' : session?.status === 'selecting' ? 'active' : 'pending',
     },
     {
-      label: 'Boot Recorder',
+      label: translator.t('session.pipeline.bootRecorder'),
       detail: recorder.bootstrapped
-        ? 'Main World recorder is active.'
-        : 'Recorder has not reported readiness yet.',
+        ? translator.t('session.pipeline.bootRecorderDone')
+        : translator.t('session.pipeline.bootRecorderPending'),
       status: recorder.bootstrapped
         ? 'done'
         : session?.status === 'recording'
@@ -111,11 +201,13 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
           : 'pending',
     },
     {
-      label: 'Collect Scope',
+      label: translator.t('session.pipeline.collectScope'),
       detail:
         recorder.observedRootCount > 0
-          ? `${recorder.observedRootCount} observed roots captured.`
-          : 'No observed roots persisted yet.',
+          ? translator.t('session.pipeline.collectScopeDone', {
+              count: recorder.observedRootCount,
+            })
+          : translator.t('session.pipeline.collectScopePending'),
       status:
         recorder.observedRootCount > 0
           ? 'done'
@@ -124,11 +216,14 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
             : 'pending',
     },
     {
-      label: 'Persist Timeline',
+      label: translator.t('session.pipeline.persistTimeline'),
       detail:
         rootEventCount > 0 || contextCount > 0
-          ? `${rootEventCount} root events and ${contextCount} contexts are stored in the session summary.`
-          : 'Timeline summary is waiting for the first persisted root event.',
+          ? translator.t('session.pipeline.persistTimelineDone', {
+              rootEvents: rootEventCount,
+              contexts: contextCount,
+            })
+          : translator.t('session.pipeline.persistTimelinePending'),
       status:
         rootEventCount > 0 && contextCount > 0
           ? 'done'
@@ -142,18 +237,54 @@ export function buildSessionViewModel(snapshot: SessionStatusSnapshot): SessionV
     stageLabel,
     stageTone,
     stageDescription,
-    targetLabel: session?.targetRootLabel ?? 'No target root selected',
+    phaseLabel: formatPhaseLabel(snapshot.phaseLabel, translator),
+    sessionStatusLabel:
+      session?.status === 'selecting'
+        ? translator.t('session.status.selecting')
+        : session?.status === 'recording'
+          ? translator.t('session.status.recording')
+          : session?.status === 'stopped'
+            ? translator.t('session.status.stopped')
+            : translator.t('session.status.idle'),
+    targetLabel: session?.targetRootLabel ?? translator.t('session.targetRoot.none'),
     selectorPreview:
-      session?.targetRootSelectorPreview ?? 'Use the popup to choose a root on the active page.',
-    scopeLabel: formatScopeLabel(recorder.observedRootCount, hasSelection),
-    recorderLabel: recorder.bootstrapped ? 'Main World connected' : 'Waiting for injection',
+      session?.targetRootSelectorPreview ?? translator.t('session.selectorPreview.none'),
+    scopeLabel: formatScopeLabel(recorder.observedRootCount, hasSelection, translator),
+    recorderLabel: recorder.bootstrapped
+      ? translator.t('session.recorder.connected')
+      : translator.t('session.recorder.waiting'),
     metrics: [
-      { label: 'Observed Roots', value: String(recorder.observedRootCount) },
-      { label: 'Observed Nodes', value: String(recorder.observedNodeCount) },
-      { label: 'Root Events', value: String(rootEventCount) },
-      { label: 'Contexts', value: String(contextCount) },
+      { label: translator.t('session.metric.observedRoots'), value: String(recorder.observedRootCount) },
+      { label: translator.t('session.metric.observedNodes'), value: String(recorder.observedNodeCount) },
+      { label: translator.t('session.metric.rootEvents'), value: String(rootEventCount) },
+      { label: translator.t('session.metric.contexts'), value: String(contextCount) },
+      { label: translator.t('session.metric.mutations'), value: String(mutationCount) },
     ],
     pipeline,
     recentRootEvents,
+    asyncSummary: {
+      asyncContextCount: String(asyncContextCount),
+      totalContextCount: String(contextCount),
+      recentKinds: recentAsyncKinds,
+      stateLabel:
+        asyncContextCount > 0
+          ? translator.t('session.async.stateObserved')
+          : translator.t('session.async.stateWaiting'),
+      note: translator.t('session.async.note'),
+    },
+    mutationSummary: {
+      mutationCount: String(mutationCount),
+      attributedCount: String(attributedRecentMutations),
+      recentMutations,
+      stateLabel:
+        mutationCount > 0
+          ? translator.t('session.mutation.stateActive')
+          : translator.t('session.mutation.stateWaiting'),
+      note: translator.t('session.mutation.note'),
+    },
+    signalSummary: {
+      rootEvents: recentRootEvents,
+      asyncKinds: recentAsyncKinds,
+    },
   };
 }

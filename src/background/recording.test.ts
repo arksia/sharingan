@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type {
   ExecutionContextDraft,
+  MutationDraft,
+  MutationRecordLog,
   ObservedRootDraft,
   RootEventDraft,
 } from '@/shared/types';
@@ -92,11 +94,13 @@ describe('recording normalization helpers', () => {
   it('normalizes execution context drafts into ExecutionContextRecord entries', () => {
     const drafts: ExecutionContextDraft[] = [
       {
+        contextId: 'context-1',
         rootEventId: 'event-1',
         kind: 'event-sync',
         startedAt: 401,
       },
       {
+        contextId: 'context-2',
         rootEventId: 'event-2',
         kind: 'event-sync',
         parentContextId: 'context-1',
@@ -105,8 +109,7 @@ describe('recording normalization helpers', () => {
       },
     ];
 
-    let id = 0;
-    const records = recording.createExecutionContextRecords('session-7', drafts, (prefix) => `${prefix}-${++id}`);
+    const records = recording.createExecutionContextRecords('session-7', drafts);
 
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({
@@ -125,5 +128,82 @@ describe('recording normalization helpers', () => {
       scheduledAt: 400,
     });
     expect(records[1].startedAt).toBeGreaterThan(records[0].startedAt);
+  });
+
+  it('propagates provided execution context IDs and parent references', () => {
+    const drafts: ExecutionContextDraft[] = [
+      {
+        contextId: 'draft-context-1',
+        rootEventId: 'event-3',
+        kind: 'timeout',
+        startedAt: 450,
+      },
+      {
+        contextId: 'draft-context-2',
+        parentContextId: 'draft-context-1',
+        rootEventId: 'event-3',
+        kind: 'microtask',
+        startedAt: 451,
+      },
+    ];
+
+    const records = recording.createExecutionContextRecords('session-7', drafts);
+
+    expect(records[0].contextId).toBe('draft-context-1');
+    expect(records[1].contextId).toBe('draft-context-2');
+    expect(records[1].parentContextId).toBe('draft-context-1');
+  });
+
+  it('normalizes mutation drafts into MutationRecordLog entries', () => {
+    const drafts: MutationDraft[] = [
+      {
+        type: 'attributes',
+        timestamp: 600,
+        targetNodeKey: 'node-1',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        attributeName: 'aria-expanded',
+        oldValue: 'false',
+        newValue: 'true',
+      },
+      {
+        type: 'childList',
+        timestamp: 601,
+        targetNodeKey: 'node-2',
+        addedNodeKeys: ['node-3'],
+        removedNodeKeys: ['node-4'],
+      },
+    ];
+
+    let id = 0;
+    const records = recording.createMutationRecords(
+      'session-7',
+      drafts,
+      (prefix) => `${prefix}-${++id}`
+    );
+
+    expect(records).toEqual<MutationRecordLog[]>([
+      {
+        mutationId: 'mutation-1',
+        sessionId: 'session-7',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        timestamp: 600,
+        type: 'attributes',
+        targetNodeId: 'node-1',
+        attributeName: 'aria-expanded',
+        oldValue: 'false',
+        newValue: 'true',
+      },
+      {
+        mutationId: 'mutation-2',
+        sessionId: 'session-7',
+        timestamp: 601,
+        type: 'childList',
+        targetNodeId: 'node-2',
+        addedNodeIds: ['node-3'],
+        removedNodeIds: ['node-4'],
+      },
+    ]);
   });
 });
