@@ -6,6 +6,7 @@ import type {
   ObservedRootRecord,
   RootEventRecord,
   StyleChangeLog,
+  StylesheetRuleChangeLog,
 } from './types';
 
 class MemoryAdapter implements SessionStoreAdapter {
@@ -256,6 +257,116 @@ describe('createSessionStore', () => {
       targetLabel: 'node-24',
       hasAttribution: false,
     });
+  });
+
+  it('tracks recent stylesheet rule diagnostics from persisted rule logs', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 245;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(15);
+    await store.setSelectedRoot({
+      label: 'section#rules',
+      selectorPreview: 'body > section#rules',
+      activationToken: 'token-rules',
+    });
+    await store.markRecorderBootstrapped();
+
+    const stylesheetRuleChangeLogs: StylesheetRuleChangeLog[] = Array.from(
+      { length: 24 },
+      (_, index) => ({
+        stylesheetRuleChangeId: `rule-change-${index + 1}`,
+        sessionId: session.sessionId,
+        timestamp: now + index,
+        selectorText: `.rule-${index + 1}`,
+        ruleIndex: index,
+        source: index % 2 === 0 ? 'insert-rule' : 'rule-style-set-property',
+        property: 'color',
+        oldValue: index % 2 === 0 ? '' : 'blue',
+        newValue: index % 2 === 0 ? 'red' : 'blue',
+        rootEventId: index % 3 === 0 ? `event-${index + 1}` : undefined,
+        contextId: index % 3 === 0 ? `context-${index + 1}` : undefined,
+      })
+    );
+
+    await store.appendStylesheetRuleChanges(stylesheetRuleChangeLogs);
+
+    const snapshot = await store.getSnapshot();
+    const recorder = snapshot.recorder;
+
+    expect(recorder.stylesheetRuleChangeCount).toBe(24);
+    expect(recorder.recentStylesheetRuleChanges).toHaveLength(20);
+    expect(recorder.recentStylesheetRuleChanges?.[0]).toMatchObject({
+      stylesheetRuleChangeId: 'rule-change-24',
+      source: 'rule-style-set-property',
+      selectorText: '.rule-24',
+      hasAttribution: false,
+    });
+    expect(recorder.recentStylesheetRuleChanges?.[0]?.timestamp).toBeGreaterThan(
+      recorder.recentStylesheetRuleChanges?.[1]?.timestamp ?? 0
+    );
+  });
+
+  it('rejects stylesheet rule appends when session is stale or stopped', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 270;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(19);
+    await store.setSelectedRoot({
+      label: 'section#rules-boundary',
+      selectorPreview: 'body > section#rules-boundary',
+      activationToken: 'token-rule-boundary',
+    });
+    await store.markRecorderBootstrapped();
+
+    await store.appendStylesheetRuleChanges([
+      {
+        stylesheetRuleChangeId: 'rule-change-stale',
+        sessionId: 'session-999',
+        timestamp: now,
+        selectorText: '.rule-stale',
+        ruleIndex: 0,
+        source: 'insert-rule',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
+      },
+    ]);
+
+    let snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.stylesheetRuleChangeCount).toBe(0);
+    expect(snapshot.recorder.recentStylesheetRuleChanges).toEqual([]);
+
+    await store.stopCurrent();
+
+    await store.appendStylesheetRuleChanges([
+      {
+        stylesheetRuleChangeId: 'rule-change-stopped',
+        sessionId: session.sessionId,
+        timestamp: now + 1,
+        selectorText: '.rule-stopped',
+        ruleIndex: 1,
+        source: 'rule-style-set-property',
+        property: 'color',
+        oldValue: 'red',
+        newValue: 'blue',
+      },
+    ]);
+
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.stylesheetRuleChangeCount).toBe(0);
+    expect(snapshot.recorder.recentStylesheetRuleChanges).toEqual([]);
   });
 
   it('tracks recent computed style diffs from persisted logs', async () => {

@@ -12,6 +12,8 @@ import type {
   RootEventRecord,
   StyleChangeDraft,
   StyleChangeLog,
+  StylesheetRuleChangeDraft,
+  StylesheetRuleChangeLog,
 } from '@/shared/types';
 
 export function createObservedRootRecords(
@@ -96,6 +98,26 @@ export function createStyleChangeRecords(
     property: styleChange.property,
     oldValue: styleChange.oldValue,
     newValue: styleChange.newValue,
+  }));
+}
+
+export function createStylesheetRuleChangeRecords(
+  sessionId: string,
+  drafts: StylesheetRuleChangeDraft[],
+  createId: (prefix: string) => string = (prefix) => generateId(prefix)
+): StylesheetRuleChangeLog[] {
+  return drafts.map((draft) => ({
+    stylesheetRuleChangeId: createId('stylesheet-rule-change'),
+    sessionId,
+    timestamp: draft.timestamp,
+    selectorText: draft.selectorText,
+    ruleIndex: draft.ruleIndex,
+    source: draft.source,
+    property: draft.property,
+    oldValue: draft.oldValue,
+    newValue: draft.newValue,
+    rootEventId: draft.rootEventId,
+    contextId: draft.contextId,
   }));
 }
 

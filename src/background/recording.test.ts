@@ -264,6 +264,81 @@ describe('recording normalization helpers', () => {
     ]);
   });
 
+  it('normalizes stylesheet rule change drafts into persisted records', () => {
+    type StylesheetRuleChangeDraft = {
+      timestamp: number;
+      selectorText: string;
+      ruleIndex: number;
+      source: string;
+      property?: string;
+      oldValue?: string;
+      newValue?: string;
+      rootEventId?: string;
+      contextId?: string;
+    };
+
+    const drafts: StylesheetRuleChangeDraft[] = [
+      {
+        timestamp: 800,
+        selectorText: '.rule-normalize',
+        ruleIndex: 0,
+        source: 'rule-style-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'blue',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+      },
+      {
+        timestamp: 801,
+        selectorText: '.rule-normalize',
+        ruleIndex: 0,
+        source: 'rule-style-remove-property',
+        property: 'color',
+        oldValue: 'blue',
+        newValue: '',
+      },
+    ];
+
+    const createStylesheetRuleChangeRecords = (recording as unknown as {
+      createStylesheetRuleChangeRecords: (
+        sessionId: string,
+        drafts: StylesheetRuleChangeDraft[],
+        createId: (prefix: string) => string
+      ) => unknown[];
+    }).createStylesheetRuleChangeRecords;
+
+    let id = 0;
+    const records = createStylesheetRuleChangeRecords('session-7', drafts, (prefix) => `${prefix}-${++id}`);
+
+    expect(records).toEqual([
+      {
+        stylesheetRuleChangeId: 'stylesheet-rule-change-1',
+        sessionId: 'session-7',
+        timestamp: 800,
+        selectorText: '.rule-normalize',
+        ruleIndex: 0,
+        source: 'rule-style-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'blue',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+      },
+      {
+        stylesheetRuleChangeId: 'stylesheet-rule-change-2',
+        sessionId: 'session-7',
+        timestamp: 801,
+        selectorText: '.rule-normalize',
+        ruleIndex: 0,
+        source: 'rule-style-remove-property',
+        property: 'color',
+        oldValue: 'blue',
+        newValue: '',
+      },
+    ]);
+  });
+
   it('normalizes computed style diff drafts into persisted records', () => {
     const drafts = [
       {

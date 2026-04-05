@@ -6,6 +6,7 @@ import {
   createObservedRootRecords,
   createRootEventRecords,
   createStyleChangeRecords,
+  createStylesheetRuleChangeRecords,
 } from './recording';
 import { installMainWorldRecorder } from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
@@ -17,6 +18,7 @@ import type {
   RecorderMutationsPayload,
   RecorderRootEventsPayload,
   RecorderStyleChangesPayload,
+  RecorderStylesheetRuleChangesPayload,
   RootCaptureActivationPayload,
   RootSelectionPayload,
   SessionRecord,
@@ -234,6 +236,26 @@ onMessage(async (message) => {
 
       await sessionStore.appendStyleChanges(
         createStyleChangeRecords(session.sessionId, payload.styleChanges)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_STYLESHEET_RULE_CHANGES': {
+      const payload = message.payload as RecorderStylesheetRuleChangesPayload;
+      const session = await sessionStore.getCurrent();
+      if (
+        !hasMatchingActivationToken(session, payload.activationToken) ||
+        payload.stylesheetRuleChanges.length === 0
+      ) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendStylesheetRuleChanges(
+        createStylesheetRuleChangeRecords(session.sessionId, payload.stylesheetRuleChanges)
       );
       await broadcastStatus();
 

@@ -5,6 +5,7 @@ import type {
   ObservedRootDraft,
   RootEventDraft,
   StyleChangeDraft,
+  StylesheetRuleChangeDraft,
 } from '@/shared/types';
 export { MAIN_WORLD_MESSAGE_SOURCE, ROOT_CAPTURE_ACTIVATE_EVENT } from '@/shared/recorder-protocol';
 
@@ -102,6 +103,10 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     typeof globalThis.MessagePort === 'function' ? globalThis.MessagePort : null;
   const nativeCssStyleDeclaration =
     typeof globalThis.CSSStyleDeclaration === 'function' ? globalThis.CSSStyleDeclaration : null;
+  const nativeCssStyleSheet =
+    typeof globalThis.CSSStyleSheet === 'function'
+      ? globalThis.CSSStyleSheet
+      : document.defaultView?.CSSStyleSheet ?? null;
   const nativeElement = typeof globalThis.Element === 'function' ? globalThis.Element : null;
   const nativeDomTokenList =
     typeof globalThis.DOMTokenList === 'function' ? globalThis.DOMTokenList : null;
@@ -176,6 +181,7 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
   let schedulerInstalled = false;
   const observedShadowRoots = new Set<ShadowRoot>();
   const installedShadowRootListeners = new WeakSet<ShadowRoot>();
+  const detachedStylesheetBackings = new WeakMap<HTMLStyleElement, HTMLStyleElement>();
   let rootEventListenersInstalled = false;
   const handledEvents = new WeakSet<Event>();
 
@@ -310,6 +316,27 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
         payload: {
           activationToken,
           diffs,
+        },
+      },
+      '*'
+    );
+  };
+
+  const emitRecorderStylesheetRuleChanges = (
+    activationToken: string,
+    stylesheetRuleChanges: StylesheetRuleChangeDraft[]
+  ): void => {
+    if (stylesheetRuleChanges.length === 0) {
+      return;
+    }
+
+    targetWindow.postMessage(
+      {
+        source: mainWorldMessageSource,
+        type: 'RECORDER_STYLESHEET_RULE_CHANGES',
+        payload: {
+          activationToken,
+          stylesheetRuleChanges,
         },
       },
       '*'
@@ -551,39 +578,61 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
         priority?: string
       ): void {
         const target = findStyleDeclarationTarget(this);
+        const ownerRule = target ? null : findStylesheetRuleOwner(this);
         const oldValue = this.getPropertyValue(property);
         const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
 
         nativeSetProperty.call(this, property, value, priority);
 
-        if (!target || !activeActivationToken) {
+        if (target && activeActivationToken) {
+          const attribution = getCurrentStyleAttribution();
+          emitRecorderStyleChanges(activeActivationToken, [
+            {
+              timestamp: Date.now(),
+              targetNodeKey: getNodeId(target),
+              rootEventId:
+                attribution?.activationToken === activeActivationToken
+                  ? attribution.rootEventId
+                  : undefined,
+              contextId:
+                attribution?.activationToken === activeActivationToken
+                  ? attribution.contextId
+                  : undefined,
+              source: 'cssom-set-property',
+              property,
+              oldValue,
+              newValue: this.getPropertyValue(property),
+            },
+          ]);
+          const afterSample = sampleTrackedComputedStyle(target);
+          emitRecorderComputedStyleDiffs(
+            activeActivationToken,
+            createComputedStyleDiffDrafts(target, 'cssom-set-property', beforeSample, afterSample)
+          );
           return;
         }
 
-        const attribution = getCurrentStyleAttribution();
-        emitRecorderStyleChanges(activeActivationToken, [
-          {
-            timestamp: Date.now(),
-            targetNodeKey: getNodeId(target),
-            rootEventId:
-              attribution?.activationToken === activeActivationToken
-                ? attribution.rootEventId
-                : undefined,
-            contextId:
-              attribution?.activationToken === activeActivationToken
-                ? attribution.contextId
-                : undefined,
-            source: 'cssom-set-property',
-            property,
-            oldValue,
-            newValue: this.getPropertyValue(property),
-          },
-        ]);
-        const afterSample = sampleTrackedComputedStyle(target);
-        emitRecorderComputedStyleDiffs(
-          activeActivationToken,
-          createComputedStyleDiffDrafts(target, 'cssom-set-property', beforeSample, afterSample)
-        );
+        if (!ownerRule || !activeActivationToken) {
+          return;
+        }
+
+        const newValue = this.getPropertyValue(property);
+        if (oldValue === newValue) {
+          return;
+        }
+
+        const draft = createStylesheetRuleChangeDraft({
+          source: 'rule-style-set-property',
+          selectorText: getStylesheetRuleSelectorText(ownerRule, getStylesheetRuleText(ownerRule)),
+          ruleIndex: getStylesheetRuleIndex(ownerRule),
+          property,
+          oldValue,
+          newValue,
+        });
+
+        if (draft) {
+          emitRecorderStylesheetRuleChanges(activeActivationToken, [draft]);
+        }
       };
 
       nativeCssStyleDeclaration.prototype.removeProperty = function removePropertyWithAttribution(
@@ -591,40 +640,110 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
         property: string
       ): string {
         const target = findStyleDeclarationTarget(this);
+        const ownerRule = target ? null : findStylesheetRuleOwner(this);
         const oldValue = this.getPropertyValue(property);
         const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
         const removedValue = nativeRemoveProperty.call(this, property);
 
-        if (!target || !activeActivationToken) {
+        if (target && activeActivationToken) {
+          const attribution = getCurrentStyleAttribution();
+          emitRecorderStyleChanges(activeActivationToken, [
+            {
+              timestamp: Date.now(),
+              targetNodeKey: getNodeId(target),
+              rootEventId:
+                attribution?.activationToken === activeActivationToken
+                  ? attribution.rootEventId
+                  : undefined,
+              contextId:
+                attribution?.activationToken === activeActivationToken
+                  ? attribution.contextId
+                  : undefined,
+              source: 'cssom-remove-property',
+              property,
+              oldValue,
+              newValue: this.getPropertyValue(property),
+            },
+          ]);
+          const afterSample = sampleTrackedComputedStyle(target);
+          emitRecorderComputedStyleDiffs(
+            activeActivationToken,
+            createComputedStyleDiffDrafts(target, 'cssom-remove-property', beforeSample, afterSample)
+          );
           return removedValue;
         }
 
-        const attribution = getCurrentStyleAttribution();
-        emitRecorderStyleChanges(activeActivationToken, [
-          {
-            timestamp: Date.now(),
-            targetNodeKey: getNodeId(target),
-            rootEventId:
-              attribution?.activationToken === activeActivationToken
-                ? attribution.rootEventId
-                : undefined,
-            contextId:
-              attribution?.activationToken === activeActivationToken
-                ? attribution.contextId
-                : undefined,
-            source: 'cssom-remove-property',
-            property,
-            oldValue,
-            newValue: this.getPropertyValue(property),
-          },
-        ]);
-        const afterSample = sampleTrackedComputedStyle(target);
-        emitRecorderComputedStyleDiffs(
-          activeActivationToken,
-          createComputedStyleDiffDrafts(target, 'cssom-remove-property', beforeSample, afterSample)
-        );
+        if (ownerRule && activeActivationToken) {
+          const newValue = this.getPropertyValue(property);
+          if (oldValue !== newValue) {
+            const draft = createStylesheetRuleChangeDraft({
+              source: 'rule-style-remove-property',
+              selectorText: getStylesheetRuleSelectorText(ownerRule, getStylesheetRuleText(ownerRule)),
+              ruleIndex: getStylesheetRuleIndex(ownerRule),
+              property,
+              oldValue,
+              newValue,
+            });
+
+            if (draft) {
+              emitRecorderStylesheetRuleChanges(activeActivationToken, [draft]);
+            }
+          }
+        }
 
         return removedValue;
+      };
+    }
+
+    if (nativeCssStyleSheet) {
+      const nativeInsertRule = nativeCssStyleSheet.prototype.insertRule;
+      const nativeDeleteRule = nativeCssStyleSheet.prototype.deleteRule;
+
+      nativeCssStyleSheet.prototype.insertRule = function insertRuleWithAttribution(
+        this: CSSStyleSheet,
+        rule: string,
+        index?: number
+      ): number {
+        const ruleIndex = nativeInsertRule.call(this, rule, index);
+
+        if (!activeActivationToken) {
+          return ruleIndex;
+        }
+
+        const insertedRule = this.cssRules[ruleIndex] ?? null;
+        const draft = createStylesheetRuleChangeDraft({
+          source: 'insert-rule',
+          selectorText: getStylesheetRuleSelectorText(insertedRule, rule),
+          ruleIndex,
+          oldValue: '',
+          newValue: getStylesheetRuleText(insertedRule, rule),
+        });
+
+        if (draft) {
+          emitRecorderStylesheetRuleChanges(activeActivationToken, [draft]);
+        }
+
+        return ruleIndex;
+      };
+
+      nativeCssStyleSheet.prototype.deleteRule = function deleteRuleWithAttribution(
+        this: CSSStyleSheet,
+        index: number
+      ): void {
+        const deletedRule = this.cssRules[index] ?? null;
+        const draft = createStylesheetRuleChangeDraft({
+          source: 'delete-rule',
+          selectorText: getStylesheetRuleSelectorText(deletedRule, getStylesheetRuleText(deletedRule)),
+          ruleIndex: index,
+          oldValue: getStylesheetRuleText(deletedRule),
+          newValue: '',
+        });
+
+        nativeDeleteRule.call(this, index);
+
+        if (draft && activeActivationToken) {
+          emitRecorderStylesheetRuleChanges(activeActivationToken, [draft]);
+        }
       };
     }
 
@@ -776,7 +895,31 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     }
   };
 
+  const hydrateDetachedStylesheets = (): void => {
+    if (targetWindow.document === document || !document.head) {
+      return;
+    }
+
+    // Bridge detached test documents to a live stylesheet host so CSSOM hooks still run.
+    targetWindow.document.querySelectorAll('style').forEach((node) => {
+      if (!(node instanceof HTMLStyleElement) || node.sheet || detachedStylesheetBackings.has(node)) {
+        return;
+      }
+
+      const backingStyle = document.createElement('style');
+      backingStyle.textContent = node.textContent;
+      document.head.appendChild(backingStyle);
+      detachedStylesheetBackings.set(node, backingStyle);
+
+      Object.defineProperty(node, 'sheet', {
+        configurable: true,
+        get: () => backingStyle.sheet,
+      });
+    });
+  };
+
   installSchedulerWrappers();
+  hydrateDetachedStylesheets();
 
   const getNodeId = (node: Node): string => {
     const existing = nodeIds.get(node);
@@ -954,6 +1097,83 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
       property,
       oldValue,
       newValue,
+    };
+  };
+
+  const isStylesheetStyleRule = (rule: CSSRule | null | undefined): rule is CSSStyleRule => {
+    return Boolean(
+      rule &&
+        typeof rule === 'object' &&
+        'selectorText' in rule &&
+        'style' in rule
+    );
+  };
+
+  const getStylesheetRuleSelectorText = (
+    rule: CSSRule | null | undefined,
+    fallbackText = ''
+  ): string => {
+    if (isStylesheetStyleRule(rule) && typeof rule.selectorText === 'string') {
+      return rule.selectorText;
+    }
+
+    return fallbackText;
+  };
+
+  const getStylesheetRuleText = (rule: CSSRule | null | undefined, fallbackText = ''): string => {
+    if (rule && typeof rule.cssText === 'string') {
+      return rule.cssText;
+    }
+
+    return fallbackText;
+  };
+
+  const getStylesheetRuleIndex = (rule: CSSRule | null | undefined): number => {
+    if (!rule?.parentStyleSheet) {
+      return -1;
+    }
+
+    return Array.from(rule.parentStyleSheet.cssRules).indexOf(rule);
+  };
+
+  const findStylesheetRuleOwner = (declaration: CSSStyleDeclaration): CSSStyleRule | null => {
+    const owner = (declaration as CSSStyleDeclaration & { parentRule?: CSSRule | null }).parentRule;
+    return isStylesheetStyleRule(owner) ? owner : null;
+  };
+
+  const createStylesheetRuleChangeDraft = ({
+    source,
+    selectorText,
+    ruleIndex,
+    property,
+    oldValue,
+    newValue,
+  }: {
+    source: StylesheetRuleChangeDraft['source'];
+    selectorText: string;
+    ruleIndex: number;
+    property?: string;
+    oldValue?: string;
+    newValue?: string;
+  }): StylesheetRuleChangeDraft | null => {
+    if (!activeActivationToken) {
+      return null;
+    }
+
+    const attribution = getCurrentStyleAttribution();
+
+    return {
+      timestamp: Date.now(),
+      selectorText,
+      ruleIndex,
+      property,
+      oldValue,
+      newValue,
+      rootEventId:
+        attribution?.activationToken === activeActivationToken ? attribution.rootEventId : undefined,
+      contextId:
+        attribution?.activationToken === activeActivationToken ? attribution.contextId : undefined,
+      source,
     };
   };
 
@@ -1246,6 +1466,8 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
       if (!activationToken) {
         return;
       }
+
+      hydrateDetachedStylesheets();
 
       activeRoot = activatedRoot;
       activeActivationToken = activationToken;

@@ -6,6 +6,7 @@ import type {
   RecorderReadyPayload,
   RecorderRootEventsPayload,
   RecorderStyleChangesPayload,
+  RecorderStylesheetRuleChangesPayload,
 } from './types';
 
 export const ROOT_CAPTURE_ACTIVATE_EVENT = 'sharingan:activate-root-capture';
@@ -46,6 +47,11 @@ export type MainWorldRecorderMessage =
       source: typeof MAIN_WORLD_MESSAGE_SOURCE;
       type: 'RECORDER_COMPUTED_STYLE_DIFFS';
       payload: RecorderComputedStyleDiffsPayload;
+    }
+  | {
+      source: typeof MAIN_WORLD_MESSAGE_SOURCE;
+      type: 'RECORDER_STYLESHEET_RULE_CHANGES';
+      payload: RecorderStylesheetRuleChangesPayload;
     };
 
 export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRecorderMessage {
@@ -65,6 +71,7 @@ export function isMainWorldRecorderMessage(value: unknown): value is MainWorldRe
     message.type === 'RECORDER_CONTEXTS' ||
     message.type === 'RECORDER_MUTATIONS' ||
     message.type === 'RECORDER_STYLE_CHANGES' ||
-    message.type === 'RECORDER_COMPUTED_STYLE_DIFFS'
+    message.type === 'RECORDER_COMPUTED_STYLE_DIFFS' ||
+    message.type === 'RECORDER_STYLESHEET_RULE_CHANGES'
   );
 }

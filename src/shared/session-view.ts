@@ -67,6 +67,23 @@ export interface SessionStyleSummary {
   note: string;
 }
 
+export interface SessionRecentStylesheetRuleChange {
+  stylesheetRuleChangeId: string;
+  sourceLabel: string;
+  selectorText: string;
+  propertyLabel: string;
+  timeLabel: string;
+  attributionLabel: string;
+}
+
+export interface SessionStylesheetSummary {
+  stylesheetRuleChangeCount: string;
+  attributedCount: string;
+  recentRuleChanges: SessionRecentStylesheetRuleChange[];
+  stateLabel: string;
+  note: string;
+}
+
 export interface SessionRecentComputedStyleDiff {
   computedStyleDiffId: string;
   sourceLabel: string;
@@ -106,6 +123,7 @@ export interface SessionViewModel {
   asyncSummary: SessionAsyncSummary;
   mutationSummary: SessionMutationSummary;
   styleSummary: SessionStyleSummary;
+  stylesheetSummary: SessionStylesheetSummary;
   computedStyleSummary: SessionComputedStyleSummary;
   signalSummary: SessionSignalSummary;
 }
@@ -164,6 +182,12 @@ function formatStyleAttribution(hasAttribution: boolean, translator: UiTranslato
     : translator.t('session.style.unattributed');
 }
 
+function formatStylesheetRuleAttribution(hasAttribution: boolean, translator: UiTranslator): string {
+  return hasAttribution
+    ? translator.t('session.stylesheetRule.attributed')
+    : translator.t('session.stylesheetRule.unattributed');
+}
+
 export function buildSessionViewModel(
   snapshot: SessionStatusSnapshot,
   translator: UiTranslator = createTranslator()
@@ -197,6 +221,14 @@ export function buildSessionViewModel(
     timeLabel: formatTimeLabel(styleChange.timestamp),
     attributionLabel: formatStyleAttribution(styleChange.hasAttribution, translator),
   }));
+  const recentStylesheetRuleChanges = (recorder.recentStylesheetRuleChanges ?? []).map((change) => ({
+    stylesheetRuleChangeId: change.stylesheetRuleChangeId,
+    sourceLabel: change.source,
+    selectorText: change.selectorText,
+    propertyLabel: change.property ?? translator.t('session.stylesheetRule.propertyFallback'),
+    timeLabel: formatTimeLabel(change.timestamp),
+    attributionLabel: formatStylesheetRuleAttribution(change.hasAttribution, translator),
+  }));
   const recentComputedStyleDiffs = (recorder.recentComputedStyleDiffs ?? []).map((diff) => ({
     computedStyleDiffId: diff.computedStyleDiffId,
     sourceLabel: diff.source,
@@ -208,12 +240,16 @@ export function buildSessionViewModel(
   }));
   const mutationCount = recorder.mutationCount ?? 0;
   const styleChangeCount = recorder.styleChangeCount ?? 0;
+  const stylesheetRuleChangeCount = recorder.stylesheetRuleChangeCount ?? 0;
   const computedStyleDiffCount = recorder.computedStyleDiffCount ?? 0;
   const attributedRecentMutations = (recorder.recentMutations ?? []).filter(
     (mutation) => mutation.hasAttribution
   ).length;
   const attributedRecentStyleChanges = (recorder.recentStyleChanges ?? []).filter(
     (styleChange) => styleChange.hasAttribution
+  ).length;
+  const attributedRecentStylesheetRuleChanges = (recorder.recentStylesheetRuleChanges ?? []).filter(
+    (change) => change.hasAttribution
   ).length;
   const attributedRecentComputedStyleDiffs = (recorder.recentComputedStyleDiffs ?? []).filter(
     (diff) => diff.hasAttribution
@@ -329,6 +365,10 @@ export function buildSessionViewModel(
       { label: translator.t('session.metric.mutations'), value: String(mutationCount) },
       { label: translator.t('session.metric.styleChanges'), value: String(styleChangeCount) },
       { label: translator.t('session.metric.computedDiffs'), value: String(computedStyleDiffCount) },
+      {
+        label: translator.t('session.metric.stylesheetRules'),
+        value: String(stylesheetRuleChangeCount),
+      },
     ],
     pipeline,
     recentRootEvents,
@@ -361,6 +401,16 @@ export function buildSessionViewModel(
           ? translator.t('session.style.stateActive')
           : translator.t('session.style.stateWaiting'),
       note: translator.t('session.style.note'),
+    },
+    stylesheetSummary: {
+      stylesheetRuleChangeCount: String(stylesheetRuleChangeCount),
+      attributedCount: String(attributedRecentStylesheetRuleChanges),
+      recentRuleChanges: recentStylesheetRuleChanges,
+      stateLabel:
+        stylesheetRuleChangeCount > 0
+          ? translator.t('session.stylesheetRule.stateActive')
+          : translator.t('session.stylesheetRule.stateWaiting'),
+      note: translator.t('session.stylesheetRule.note'),
     },
     computedStyleSummary: {
       computedStyleDiffCount: String(computedStyleDiffCount),

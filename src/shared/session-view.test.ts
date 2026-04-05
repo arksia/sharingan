@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n';
 import { buildSessionViewModel } from './session-view';
-import type { SessionStatusSnapshot } from './types';
+import type { RecorderSummary, SessionStatusSnapshot } from './types';
 
 function createSnapshot(
   overrides: Partial<SessionStatusSnapshot> = {}
@@ -416,5 +416,75 @@ describe('buildSessionViewModel', () => {
         },
       ],
     });
+  });
+
+  it('builds stylesheet rule diagnostics for recent recorder changes', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
+        session: {
+          sessionId: 'session-1',
+          tabId: 2,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+        },
+        recorder: {
+          bootstrapped: true,
+          observedRootCount: 2,
+          observedNodeCount: 16,
+          rootEventCount: 2,
+          contextCount: 3,
+          asyncContextCount: 2,
+          recentAsyncContextKinds: ['timeout', 'microtask'],
+          recentRootEvents: [],
+          stylesheetRuleChangeCount: 3,
+          recentStylesheetRuleChanges: [
+            {
+              stylesheetRuleChangeId: 'rule-change-1',
+              selectorText: '.rule-1',
+              property: 'color',
+              source: 'rule-style-set-property',
+              timestamp: 110,
+              hasAttribution: true,
+            },
+            {
+              stylesheetRuleChangeId: 'rule-change-2',
+              selectorText: '.rule-2',
+              property: 'background-color',
+              source: 'insert-rule',
+              timestamp: 109,
+              hasAttribution: false,
+            },
+          ],
+        } as unknown as RecorderSummary,
+      }),
+      translator
+    );
+
+    expect(view.phaseLabel).toBe('Milestone 7 stylesheet rule causality foundation');
+    expect(view.stylesheetSummary).toEqual(
+      expect.objectContaining({
+        stylesheetRuleChangeCount: '3',
+        attributedCount: expect.any(String),
+        recentRuleChanges: expect.arrayContaining([
+          expect.objectContaining({
+            stylesheetRuleChangeId: 'rule-change-1',
+            selectorText: '.rule-1',
+            propertyLabel: 'color',
+            attributionLabel: expect.any(String),
+          }),
+          expect.objectContaining({
+            stylesheetRuleChangeId: 'rule-change-2',
+            selectorText: '.rule-2',
+            propertyLabel: 'background-color',
+            attributionLabel: expect.any(String),
+          }),
+        ]),
+      })
+    );
   });
 });

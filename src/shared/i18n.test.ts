@@ -29,6 +29,9 @@ describe('i18n', () => {
     expect(formatPhaseLabel('Milestone 6 computed style diff foundation', translator)).toBe(
       '里程碑 6 computed style diff 基础'
     );
+    expect(formatPhaseLabel('Milestone 7 stylesheet rule causality foundation', translator)).toBe(
+      '里程碑 7 样式规则因果基础'
+    );
     expect(formatSessionStatus('recording', translator)).toBe('记录中');
     expect(formatSessionStatus('idle', translator)).toBe('空闲');
   });

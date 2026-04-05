@@ -1276,4 +1276,306 @@ describe('installMainWorldRecorder', () => {
     expect(eventsByLabel.get('section#selected-root')).toBe(selectedRootEntry?.rootNodeKey);
     expect(eventsByLabel.get('card-panel#host')).toBe(shadowRootEntry?.hostNodeKey);
   });
+
+  it('emits stylesheet rule change messages for insert/delete operations during an active root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.dynamic-rule {}';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      if (!sheet) {
+        return;
+      }
+      sheet.insertRule('.dynamic-rule { color: red; }', 0);
+      sheet.deleteRule(0);
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-rule-insert-delete' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const rootEventMessage = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+      | {
+          payload?: {
+            rootEvents?: { eventId?: string }[];
+            contexts?: { contextId?: string; kind?: string }[];
+          };
+        }
+      | undefined;
+
+    const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+    const contextId = rootEventMessage?.payload?.contexts?.find(
+      (context) => context.kind === 'event-sync'
+    )?.contextId;
+
+    const stylesheetRuleMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLESHEET_RULE_CHANGES');
+
+    const stylesheetRuleChanges = stylesheetRuleMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { stylesheetRuleChanges?: Record<string, unknown>[] };
+      }).payload;
+      return payload?.stylesheetRuleChanges ?? [];
+    });
+
+    expect(rootEventId).toBeDefined();
+    expect(contextId).toBeDefined();
+    expect(stylesheetRuleMessages.length).toBeGreaterThan(0);
+    expect(stylesheetRuleChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'insert-rule',
+          selectorText: expect.stringContaining('.dynamic-rule'),
+          rootEventId,
+          contextId,
+        }),
+        expect.objectContaining({
+          source: 'delete-rule',
+          selectorText: expect.stringContaining('.dynamic-rule'),
+          rootEventId,
+          contextId,
+        }),
+      ])
+    );
+  });
+
+  it('emits rule-level changes for CSSStyleRule property mutations during an active root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.rule-level {}';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      const rule = sheet?.cssRules[0] as CSSStyleRule | undefined;
+      if (!rule) {
+        return;
+      }
+      rule.style.setProperty('color', 'blue');
+      rule.style.removeProperty('color');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-rule-style' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const rootEventMessage = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+      | {
+          payload?: {
+            rootEvents?: { eventId?: string }[];
+            contexts?: { contextId?: string; kind?: string }[];
+          };
+        }
+      | undefined;
+
+    const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+    const contextId = rootEventMessage?.payload?.contexts?.find(
+      (context) => context.kind === 'event-sync'
+    )?.contextId;
+
+    const stylesheetRuleChanges = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLESHEET_RULE_CHANGES')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: { stylesheetRuleChanges?: Record<string, unknown>[] };
+        }).payload;
+        return payload?.stylesheetRuleChanges ?? [];
+      });
+
+    expect(rootEventId).toBeDefined();
+    expect(contextId).toBeDefined();
+    expect(stylesheetRuleChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'rule-style-set-property',
+          property: 'color',
+          rootEventId,
+          contextId,
+        }),
+        expect.objectContaining({
+          source: 'rule-style-remove-property',
+          property: 'color',
+          rootEventId,
+          contextId,
+        }),
+      ])
+    );
+  });
+
+  it('does not attach attribution for stylesheet rule changes after the event task ends', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.late-rule {}';
+    testDocument.head.appendChild(styleElement);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-rule-late' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    postMessage.mockClear();
+
+    const sheet = styleElement.sheet as CSSStyleSheet | null;
+    sheet?.insertRule('.late-rule { color: purple; }', 0);
+    await Promise.resolve();
+
+    const stylesheetRuleChanges = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLESHEET_RULE_CHANGES')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: { stylesheetRuleChanges?: Record<string, unknown>[] };
+        }).payload;
+        return payload?.stylesheetRuleChanges ?? [];
+      });
+
+    expect(stylesheetRuleChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'insert-rule',
+          rootEventId: undefined,
+          contextId: undefined,
+        }),
+      ])
+    );
+  });
+
+  it('avoids duplicate stylesheet rule changes when the property does not actually change', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.duplicate-rule {}';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      const rule = sheet?.cssRules[0] as CSSStyleRule | undefined;
+      if (!rule) {
+        return;
+      }
+      rule.style.setProperty('color', 'red');
+      rule.style.setProperty('color', 'red');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-rule-duplicate' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const rootEventMessage = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+      | {
+          payload?: {
+            rootEvents?: { eventId?: string }[];
+            contexts?: { contextId?: string; kind?: string }[];
+          };
+        }
+      | undefined;
+
+    const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+    const contextId = rootEventMessage?.payload?.contexts?.find(
+      (context) => context.kind === 'event-sync'
+    )?.contextId;
+
+    const stylesheetRuleChanges = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLESHEET_RULE_CHANGES')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: { stylesheetRuleChanges?: Record<string, unknown>[] };
+        }).payload;
+        return payload?.stylesheetRuleChanges ?? [];
+      });
+
+    const propertyChanges = stylesheetRuleChanges.filter(
+      (change) => change.source === 'rule-style-set-property'
+    );
+
+    expect(propertyChanges).toHaveLength(1);
+    expect(propertyChanges[0]).toMatchObject({
+      property: 'color',
+      newValue: 'red',
+      rootEventId,
+      contextId,
+    });
+  });
 });

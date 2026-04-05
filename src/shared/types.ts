@@ -39,11 +39,13 @@ export interface RecorderSummary {
   mutationCount?: number;
   styleChangeCount?: number;
   computedStyleDiffCount?: number;
+  stylesheetRuleChangeCount?: number;
   recentAsyncContextKinds?: AsyncContextKind[];
   recentRootEvents?: RecorderTimelineSummaryItem[];
   recentMutations?: RecorderMutationSummaryItem[];
   recentStyleChanges?: RecorderStyleSummaryItem[];
   recentComputedStyleDiffs?: RecorderComputedStyleSummaryItem[];
+  recentStylesheetRuleChanges?: RecorderStylesheetRuleSummaryItem[];
 }
 
 export interface RootEventDraft {
@@ -72,6 +74,27 @@ export interface RecorderRootEventsPayload {
 export interface RecorderContextsPayload {
   activationToken: string;
   contexts: ExecutionContextDraft[];
+}
+
+export interface StylesheetRuleChangeDraft {
+  timestamp: Timestamp;
+  selectorText: string;
+  ruleIndex: number;
+  source:
+    | 'insert-rule'
+    | 'delete-rule'
+    | 'rule-style-set-property'
+    | 'rule-style-remove-property';
+  property?: string;
+  oldValue?: string;
+  newValue?: string;
+  rootEventId?: string;
+  contextId?: string;
+}
+
+export interface RecorderStylesheetRuleChangesPayload {
+  activationToken: string;
+  stylesheetRuleChanges: StylesheetRuleChangeDraft[];
 }
 
 export interface MutationDraft {
@@ -124,6 +147,20 @@ export interface RecorderComputedStyleDiffsPayload {
   diffs: ComputedStyleDiffDraft[];
 }
 
+export interface StylesheetRuleChangeLog {
+  stylesheetRuleChangeId: string;
+  sessionId: string;
+  timestamp: Timestamp;
+  selectorText: string;
+  ruleIndex: number;
+  source: StylesheetRuleChangeDraft['source'];
+  property?: string;
+  oldValue?: string;
+  newValue?: string;
+  rootEventId?: string;
+  contextId?: string;
+}
+
 export interface RecorderTimelineSummaryItem {
   eventId: string;
   type: string;
@@ -156,6 +193,15 @@ export interface RecorderComputedStyleSummaryItem {
   newValue: string;
   timestamp: Timestamp;
   targetLabel: string;
+  hasAttribution: boolean;
+}
+
+export interface RecorderStylesheetRuleSummaryItem {
+  stylesheetRuleChangeId: string;
+  source: StylesheetRuleChangeLog['source'];
+  selectorText: string;
+  property?: string;
+  timestamp: Timestamp;
   hasAttribution: boolean;
 }
 
@@ -282,6 +328,7 @@ export type MessageType =
   | 'RECORDER_MUTATIONS'
   | 'RECORDER_STYLE_CHANGES'
   | 'RECORDER_COMPUTED_STYLE_DIFFS'
+  | 'RECORDER_STYLESHEET_RULE_CHANGES'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';

@@ -12,9 +12,10 @@ import type {
   SessionStatus,
   SessionStatusSnapshot,
   StyleChangeLog,
+  StylesheetRuleChangeLog,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 6 computed style diff foundation';
+const PHASE_LABEL = 'Milestone 7 stylesheet rule causality foundation';
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';
@@ -74,11 +75,13 @@ function createEmptyRecorderSummary(): RecorderSummary {
     mutationCount: 0,
     styleChangeCount: 0,
     computedStyleDiffCount: 0,
+    stylesheetRuleChangeCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
     recentStyleChanges: [],
     recentComputedStyleDiffs: [],
+    recentStylesheetRuleChanges: [],
   };
 }
 
@@ -104,6 +107,10 @@ function styleChangesKey(sessionId: string): string {
 
 function computedStyleDiffsKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.computed-style-diffs`;
+}
+
+function stylesheetRuleChangesKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.stylesheet-rule-changes`;
 }
 
 function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
@@ -185,6 +192,23 @@ function buildRecentComputedStyleDiffs(
     }));
 }
 
+function buildRecentStylesheetRuleChanges(
+  changes: StylesheetRuleChangeLog[]
+): RecorderSummary['recentStylesheetRuleChanges'] {
+  return changes
+    .slice()
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 20)
+    .map((change) => ({
+      stylesheetRuleChangeId: change.stylesheetRuleChangeId,
+      source: change.source,
+      selectorText: change.selectorText,
+      property: change.property,
+      timestamp: change.timestamp,
+      hasAttribution: Boolean(change.rootEventId || change.contextId),
+    }));
+}
+
 export function createSessionStore({
   adapter,
   now = () => Date.now(),
@@ -247,6 +271,7 @@ export function createSessionStore({
         await adapter.set(mutationsKey(session.sessionId), [] as MutationRecordLog[]);
         await adapter.set(styleChangesKey(session.sessionId), [] as StyleChangeLog[]);
         await adapter.set(computedStyleDiffsKey(session.sessionId), [] as ComputedStyleDiffLog[]);
+        await adapter.set(stylesheetRuleChangesKey(session.sessionId), [] as StylesheetRuleChangeLog[]);
         return session;
       });
     },
@@ -418,6 +443,33 @@ export function createSessionStore({
           ...summary,
           styleChangeCount: next.length,
           recentStyleChanges: buildRecentStyleChanges(next),
+        });
+      });
+    },
+
+    async appendStylesheetRuleChanges(
+      stylesheetRuleChanges: StylesheetRuleChangeLog[]
+    ): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || stylesheetRuleChanges.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(stylesheetRuleChanges, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = stylesheetRuleChangesKey(currentSession.sessionId);
+        const existing = (await adapter.get<StylesheetRuleChangeLog[]>(key)) ?? [];
+        const next = existing.concat(stylesheetRuleChanges);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          stylesheetRuleChangeCount: next.length,
+          recentStylesheetRuleChanges: buildRecentStylesheetRuleChanges(next),
         });
       });
     },

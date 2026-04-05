@@ -6,7 +6,7 @@ import type { SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 6 computed style diff foundation',
+  phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
@@ -17,11 +17,13 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     mutationCount: 0,
     styleChangeCount: 0,
     computedStyleDiffCount: 0,
+    stylesheetRuleChangeCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
     recentStyleChanges: [],
     recentComputedStyleDiffs: [],
+    recentStylesheetRuleChanges: [],
   },
 };
 
@@ -259,6 +261,46 @@ export default function PanelApp() {
               )}
             </div>
             <p>{view.styleSummary.note}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.stylesheetRuleDiagnostics')}</span>
+            <div className="details-table">
+              <div className="details-row">
+                <span>{translator.t('panel.stylesheetRule.total')}</span>
+                <strong>{view.stylesheetSummary.stylesheetRuleChangeCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.stylesheetRule.attributedRecent')}</span>
+                <strong>{view.stylesheetSummary.attributedCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.stylesheetRule.state')}</span>
+                <strong>{view.stylesheetSummary.stateLabel}</strong>
+              </div>
+            </div>
+            <div className="stylesheet-rule-list">
+              {view.stylesheetSummary.recentRuleChanges.length > 0 ? (
+                view.stylesheetSummary.recentRuleChanges.map((change) => (
+                  <div
+                    key={change.stylesheetRuleChangeId}
+                    className="stylesheet-rule-item"
+                  >
+                    <div className="stylesheet-rule-item-header">
+                      <span className="signal-badge">{change.sourceLabel}</span>
+                      <time className="timeline-time">{change.timeLabel}</time>
+                    </div>
+                    <strong className="timeline-target stylesheet-rule-selector">
+                      {change.selectorText}
+                    </strong>
+                    <span className="stylesheet-rule-property">{change.propertyLabel}</span>
+                    <span className="style-attribution">{change.attributionLabel}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="signal-empty">{translator.t('panel.empty.noStylesheetRuleChanges')}</p>
+              )}
+            </div>
+            <p>{view.stylesheetSummary.note}</p>
           </div>
           <div className="panel-card">
             <span className="card-label">{translator.t('panel.card.computedStyleDiagnostics')}</span>

@@ -22,6 +22,7 @@ const createExecutionContextRecordsMock = vi.fn();
 const createMutationRecordsMock = vi.fn();
 const createStyleChangeRecordsMock = vi.fn();
 const createComputedStyleDiffRecordsMock = vi.fn();
+const createStylesheetRuleChangeRecordsMock = vi.fn();
 
 const sessionStore = {
   beginSelection: vi.fn(),
@@ -33,6 +34,7 @@ const sessionStore = {
   appendMutations: vi.fn(),
   appendStyleChanges: vi.fn(),
   appendComputedStyleDiffs: vi.fn(),
+  appendStylesheetRuleChanges: vi.fn(),
   stopCurrent: vi.fn(),
   getCurrent: vi.fn(),
   getSnapshot: vi.fn(),
@@ -58,6 +60,7 @@ vi.mock('./recording', () => ({
   createMutationRecords: createMutationRecordsMock,
   createStyleChangeRecords: createStyleChangeRecordsMock,
   createComputedStyleDiffRecords: createComputedStyleDiffRecordsMock,
+  createStylesheetRuleChangeRecords: createStylesheetRuleChangeRecordsMock,
 }));
 
 vi.mock('@/shared/session-store', () => ({
@@ -387,6 +390,52 @@ describe('background message handling', () => {
     expect(response).toEqual({ success: true });
   });
 
+  it('persists stylesheet rule changes for the active activation token', async () => {
+    const payload = {
+      activationToken: 'token-1',
+      stylesheetRuleChanges: [
+        {
+          timestamp: 105,
+          selectorText: '.rule-diagnostic',
+          ruleIndex: 0,
+          source: 'insert-rule',
+          property: 'color',
+          oldValue: '',
+          newValue: 'red',
+          rootEventId: 'event-1',
+          contextId: 'context-1',
+        },
+      ],
+    };
+
+    const stylesheetRuleRecords = [
+      {
+        stylesheetRuleChangeId: 'stylesheet-rule-change-1',
+        sessionId: 'session-1',
+        timestamp: 105,
+        selectorText: '.rule-diagnostic',
+        ruleIndex: 0,
+        source: 'insert-rule',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+      },
+    ];
+
+    createStylesheetRuleChangeRecordsMock.mockReturnValue(stylesheetRuleRecords);
+
+    const response = await dispatchMessage('RECORDER_STYLESHEET_RULE_CHANGES', payload);
+
+    expect(createStylesheetRuleChangeRecordsMock).toHaveBeenCalledWith(
+      'session-1',
+      payload.stylesheetRuleChanges
+    );
+    expect(sessionStore.appendStylesheetRuleChanges).toHaveBeenCalledWith(stylesheetRuleRecords);
+    expect(response).toEqual({ success: true });
+  });
+
   it('persists computed style diffs for the active activation token', async () => {
     const payload = {
       activationToken: 'token-1',
@@ -515,6 +564,56 @@ describe('background message handling', () => {
 
     expect(createStyleChangeRecordsMock).not.toHaveBeenCalled();
     expect(sessionStore.appendStyleChanges).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores stylesheet rule changes after the session stops', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ status: 'stopped' }));
+
+    const payload = {
+      activationToken: 'token-1',
+      stylesheetRuleChanges: [
+        {
+          timestamp: 107,
+          selectorText: '.rule-diagnostic',
+          ruleIndex: 0,
+          source: 'insert-rule',
+          property: 'color',
+          oldValue: '',
+          newValue: 'red',
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_STYLESHEET_RULE_CHANGES', payload);
+
+    expect(createStylesheetRuleChangeRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendStylesheetRuleChanges).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores stylesheet rule changes from a stale activation token', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const payload = {
+      activationToken: 'token-stale',
+      stylesheetRuleChanges: [
+        {
+          timestamp: 106,
+          selectorText: '.rule-diagnostic',
+          ruleIndex: 0,
+          source: 'insert-rule',
+          property: 'color',
+          oldValue: '',
+          newValue: 'red',
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_STYLESHEET_RULE_CHANGES', payload);
+
+    expect(createStylesheetRuleChangeRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendStylesheetRuleChanges).not.toHaveBeenCalled();
     expect(response).toEqual({ success: true });
   });
 

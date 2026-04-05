@@ -221,6 +221,7 @@ select {
 .timeline-list,
 .mutation-list,
 .style-list,
+.stylesheet-rule-list,
 .computed-diff-list {
   display: flex;
   flex-direction: column;
@@ -313,6 +314,13 @@ select {
   background: #1a2028;
 }
 
+.stylesheet-rule-item {
+  border: 1px solid #313b47;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1a2028;
+}
+
 .computed-diff-item {
   border: 1px solid #313b47;
   border-radius: 8px;
@@ -327,6 +335,7 @@ select {
 .signal-item-header,
 .mutation-item-header,
 .style-item-header,
+.stylesheet-rule-item-header,
 .computed-diff-item-header {
   display: flex;
   align-items: center;
@@ -360,6 +369,18 @@ select {
 .style-attribution {
   display: inline-flex;
   align-items: center;
+  margin-top: 6px;
+  color: #9fb0bf;
+  font-size: 12px;
+}
+
+.stylesheet-rule-selector,
+.stylesheet-rule-property {
+  font-family: "SF Mono", "SFMono-Regular", "Roboto Mono", monospace;
+}
+
+.stylesheet-rule-property {
+  display: block;
   margin-top: 6px;
   color: #9fb0bf;
   font-size: 12px;
