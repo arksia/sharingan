@@ -68,7 +68,7 @@ function createRecordingSession(overrides: Partial<SessionRecord> = {}): Session
 function createSnapshot(): SessionStatusSnapshot {
   return {
     session: null,
-    phaseLabel: 'Milestone 1 capture skeleton',
+    phaseLabel: 'Milestone 2 root event foundation',
     recorder: {
       bootstrapped: false,
       observedRootCount: 0,

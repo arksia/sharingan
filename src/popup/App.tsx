@@ -5,7 +5,7 @@ import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/sh
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 1 capture skeleton',
+  phaseLabel: 'Milestone 2 root event foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,

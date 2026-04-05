@@ -10,7 +10,7 @@ import type {
   SessionStatusSnapshot,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 1 capture skeleton';
+const PHASE_LABEL = 'Milestone 2 root event foundation';
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';

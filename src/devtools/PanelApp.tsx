@@ -5,7 +5,7 @@ import type { SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 1 capture skeleton',
+  phaseLabel: 'Milestone 2 root event foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
@@ -175,15 +175,15 @@ export default function PanelApp() {
             </div>
           </div>
           <div className="panel-card">
-            <span className="card-label">Milestone 1 Boundaries</span>
+            <span className="card-label">Current Coverage</span>
             <div className="notes-list">
               <div className="note-item note-item-positive">
                 <strong>Included now</strong>
-                <p>Selected root capture, open shadow-root discovery, and persisted scope counts.</p>
+                <p>Selected scope discovery, root event capture, and event-sync context persistence are active.</p>
               </div>
               <div className="note-item">
                 <strong>Next milestone</strong>
-                <p>Root events, async context propagation, mutation attribution, and style causality.</p>
+                <p>Async propagation, mutation attribution, and style causality will build on this event timeline.</p>
               </div>
             </div>
           </div>
