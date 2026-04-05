@@ -7,9 +7,11 @@ import type {
   RecorderContextsPayload,
   RecorderMutationsPayload,
   RecorderRootEventsPayload,
+  RecorderStyleChangesPayload,
   RootEventRecord,
   SessionRecord,
   SessionStatusSnapshot,
+  StyleChangeLog,
 } from '@/shared/types';
 
 const onMessageMock = vi.fn();
@@ -18,6 +20,7 @@ const createObservedRootRecordsMock = vi.fn();
 const createRootEventRecordsMock = vi.fn();
 const createExecutionContextRecordsMock = vi.fn();
 const createMutationRecordsMock = vi.fn();
+const createStyleChangeRecordsMock = vi.fn();
 
 const sessionStore = {
   beginSelection: vi.fn(),
@@ -27,6 +30,7 @@ const sessionStore = {
   appendRootEvents: vi.fn(),
   appendExecutionContexts: vi.fn(),
   appendMutations: vi.fn(),
+  appendStyleChanges: vi.fn(),
   stopCurrent: vi.fn(),
   getCurrent: vi.fn(),
   getSnapshot: vi.fn(),
@@ -50,6 +54,7 @@ vi.mock('./recording', () => ({
   createRootEventRecords: createRootEventRecordsMock,
   createExecutionContextRecords: createExecutionContextRecordsMock,
   createMutationRecords: createMutationRecordsMock,
+  createStyleChangeRecords: createStyleChangeRecordsMock,
 }));
 
 vi.mock('@/shared/session-store', () => ({
@@ -84,9 +89,11 @@ function createSnapshot(): SessionStatusSnapshot {
       contextCount: 0,
       asyncContextCount: 0,
       mutationCount: 0,
+      styleChangeCount: 0,
       recentAsyncContextKinds: [],
       recentRootEvents: [],
       recentMutations: [],
+      recentStyleChanges: [],
     },
   };
 }
@@ -334,6 +341,47 @@ describe('background message handling', () => {
     expect(response).toEqual({ success: true });
   });
 
+  it('persists recorder style changes for the active activation token', async () => {
+    const payload: RecorderStyleChangesPayload = {
+      activationToken: 'token-1',
+      styleChanges: [
+        {
+          timestamp: 103,
+          targetNodeKey: 'node-3',
+          rootEventId: 'event-1',
+          contextId: 'context-1',
+          source: 'style-attribute',
+          property: 'display',
+          oldValue: '',
+          newValue: 'none',
+        },
+      ],
+    };
+
+    const styleChangeRecords: StyleChangeLog[] = [
+      {
+        styleChangeId: 'style-change-1',
+        sessionId: 'session-1',
+        timestamp: 103,
+        targetNodeId: 'node-3',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        source: 'style-attribute',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ];
+
+    createStyleChangeRecordsMock.mockReturnValue(styleChangeRecords);
+
+    const response = await dispatchMessage('RECORDER_STYLE_CHANGES', payload);
+
+    expect(createStyleChangeRecordsMock).toHaveBeenCalledWith('session-1', payload.styleChanges);
+    expect(sessionStore.appendStyleChanges).toHaveBeenCalledWith(styleChangeRecords);
+    expect(response).toEqual({ success: true });
+  });
+
   it('ignores recorder contexts from a stale activation token', async () => {
     sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
 
@@ -397,6 +445,30 @@ describe('background message handling', () => {
 
     expect(createMutationRecordsMock).not.toHaveBeenCalled();
     expect(sessionStore.appendMutations).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('ignores recorder style changes from a stale activation token', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const payload: RecorderStyleChangesPayload = {
+      activationToken: 'token-stale',
+      styleChanges: [
+        {
+          timestamp: 104,
+          targetNodeKey: 'node-4',
+          source: 'cssom-set-property',
+          property: 'color',
+          oldValue: '',
+          newValue: 'red',
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_STYLE_CHANGES', payload);
+
+    expect(createStyleChangeRecordsMock).not.toHaveBeenCalled();
+    expect(sessionStore.appendStyleChanges).not.toHaveBeenCalled();
     expect(response).toEqual({ success: true });
   });
 

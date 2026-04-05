@@ -5,6 +5,8 @@ import type {
   MutationRecordLog,
   ObservedRootDraft,
   RootEventDraft,
+  StyleChangeDraft,
+  StyleChangeLog,
 } from '@/shared/types';
 import * as recording from './recording';
 
@@ -203,6 +205,61 @@ describe('recording normalization helpers', () => {
         targetNodeId: 'node-2',
         addedNodeIds: ['node-3'],
         removedNodeIds: ['node-4'],
+      },
+    ]);
+  });
+
+  it('normalizes style drafts into StyleChangeLog entries', () => {
+    const drafts: StyleChangeDraft[] = [
+      {
+        timestamp: 700,
+        targetNodeKey: 'node-1',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        source: 'style-attribute',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+      {
+        timestamp: 701,
+        targetNodeKey: 'node-2',
+        source: 'cssom-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
+      },
+    ];
+
+    let id = 0;
+    const records = recording.createStyleChangeRecords(
+      'session-7',
+      drafts,
+      (prefix) => `${prefix}-${++id}`
+    );
+
+    expect(records).toEqual<StyleChangeLog[]>([
+      {
+        styleChangeId: 'style-change-1',
+        sessionId: 'session-7',
+        rootEventId: 'event-1',
+        contextId: 'context-1',
+        timestamp: 700,
+        targetNodeId: 'node-1',
+        source: 'style-attribute',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+      {
+        styleChangeId: 'style-change-2',
+        sessionId: 'session-7',
+        timestamp: 701,
+        targetNodeId: 'node-2',
+        source: 'cssom-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
       },
     ]);
   });

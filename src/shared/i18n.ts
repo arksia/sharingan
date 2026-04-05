@@ -9,6 +9,7 @@ const messages = {
     'brand.name': 'Sharingan',
     'phase.milestone3': 'Milestone 3 async context propagation',
     'phase.milestone4': 'Milestone 4 mutation attribution foundation',
+    'phase.milestone5': 'Milestone 5 style causality foundation',
     'popup.title': 'Capture Scope',
     'popup.summary.recorder': 'Recorder',
     'popup.summary.scope': 'Scope',
@@ -39,6 +40,7 @@ const messages = {
     'panel.card.latestRootEvent': 'Latest Root Event',
     'panel.card.asyncPropagation': 'Async Propagation',
     'panel.card.mutationDiagnostics': 'Mutation Diagnostics',
+    'panel.card.styleDiagnostics': 'Style Diagnostics',
     'panel.card.coverage': 'Coverage',
     'panel.card.currentCoverage': 'Current Coverage',
     'panel.card.signalToConfirm': 'Signal to confirm',
@@ -51,6 +53,7 @@ const messages = {
     'panel.empty.noRootEventPersisted': 'No root event has been persisted yet.',
     'panel.empty.noAsyncCallbacks': 'No async callbacks captured yet.',
     'panel.empty.noMutations': 'No DOM mutations captured yet.',
+    'panel.empty.noStyleChanges': 'No style changes captured yet.',
     'panel.empty.noRecentRootEvents': 'No recent root events.',
     'panel.empty.noRecentAsyncContexts': 'No recent async contexts.',
     'panel.latest.eventType': 'Event Type',
@@ -63,6 +66,9 @@ const messages = {
     'panel.mutation.attributedRecent': 'Attributed Recent',
     'panel.mutation.state': 'State',
     'panel.mutation.recentChanges': 'Recent Changes',
+    'panel.style.total': 'Total Style Changes',
+    'panel.style.attributedRecent': 'Attributed Recent',
+    'panel.style.state': 'State',
     'panel.coverage.selectedScope': 'Selected Scope',
     'panel.coverage.sessionStatus': 'Session Status',
     'panel.coverage.persistenceModel': 'Persistence Model',
@@ -71,10 +77,10 @@ const messages = {
     'panel.coverage.recorderWorldValue': 'Main World',
     'panel.coverage.includedNow': 'Included now',
     'panel.coverage.includedNowValue':
-      'Selected scope discovery, root event capture, first-hop async propagation, and DOM mutation attribution are active.',
+      'Selected scope discovery, root event capture, first-hop async propagation, DOM mutation attribution, and style evidence capture are active.',
     'panel.coverage.nextMilestone': 'Next milestone',
     'panel.coverage.nextMilestoneValue':
-      'Style causality will build on this recorder timeline next.',
+      'Computed style diff and deeper CSS causality will build on this recorder timeline next.',
     'panel.signal.eventLanded': 'Event landed',
     'panel.signal.eventLandedValue':
       'A recent root event should appear on the left and increment the timeline metrics.',
@@ -97,10 +103,10 @@ const messages = {
       'If async kinds stay empty, check whether the selected interaction actually scheduled follow-up work.',
     'panel.limit.includedNow': 'Included now',
     'panel.limit.includedNowValue':
-      'Root events, first-hop async contexts, and scoped DOM mutations are available for the selected scope.',
+      'Root events, first-hop async contexts, scoped DOM mutations, and style evidence are available for the selected scope.',
     'panel.limit.stillMissing': 'Still missing',
     'panel.limit.stillMissingValue':
-      'Style changes and CSS causality are not attributed yet.',
+      'Computed style diff and deeper CSS rule causality are not included yet.',
     'session.scope.notSelected': 'Not selected',
     'session.scope.targetRootOnly': 'Target root only',
     'session.scope.targetAndShadowRoots': (params) =>
@@ -151,6 +157,7 @@ const messages = {
     'session.metric.rootEvents': 'Root Events',
     'session.metric.contexts': 'Contexts',
     'session.metric.mutations': 'Mutations',
+    'session.metric.styleChanges': 'Style Changes',
     'session.targetRoot.none': 'No target root selected',
     'session.selectorPreview.none': 'Use the popup to choose a root on the active page.',
     'session.async.stateObserved': 'Async propagation observed',
@@ -163,6 +170,12 @@ const messages = {
       'DOM mutations are captured within the selected scope. Style causality is still pending.',
     'session.mutation.attributed': 'Attributed',
     'session.mutation.unattributed': 'Unattributed',
+    'session.style.stateActive': 'Style causality active',
+    'session.style.stateWaiting': 'Waiting for style changes',
+    'session.style.note':
+      'Style evidence is captured for attribute and inline CSSOM changes inside the selected scope.',
+    'session.style.attributed': 'Attributed',
+    'session.style.unattributed': 'Unattributed',
     'session.status.idle': 'Idle',
     'session.status.selecting': 'Selecting',
     'session.status.recording': 'Recording',
@@ -173,6 +186,7 @@ const messages = {
     'brand.name': 'Sharingan',
     'phase.milestone3': '里程碑 3 异步上下文传播',
     'phase.milestone4': '里程碑 4 DOM mutation 归因基础',
+    'phase.milestone5': '里程碑 5 样式因果基础',
     'popup.title': '采集范围',
     'popup.summary.recorder': '记录器',
     'popup.summary.scope': '范围',
@@ -203,6 +217,7 @@ const messages = {
     'panel.card.latestRootEvent': '最新 Root 事件',
     'panel.card.asyncPropagation': '异步传播',
     'panel.card.mutationDiagnostics': 'Mutation 诊断',
+    'panel.card.styleDiagnostics': '样式诊断',
     'panel.card.coverage': '覆盖范围',
     'panel.card.currentCoverage': '当前覆盖',
     'panel.card.signalToConfirm': '确认信号',
@@ -214,6 +229,7 @@ const messages = {
     'panel.empty.noRootEventPersisted': '当前还没有持久化任何 Root 事件。',
     'panel.empty.noAsyncCallbacks': '还没有捕获到异步回调。',
     'panel.empty.noMutations': '还没有捕获到 DOM mutation。',
+    'panel.empty.noStyleChanges': '还没有捕获到样式变化。',
     'panel.empty.noRecentRootEvents': '没有最近 Root 事件。',
     'panel.empty.noRecentAsyncContexts': '没有最近异步上下文。',
     'panel.latest.eventType': '事件类型',
@@ -226,6 +242,9 @@ const messages = {
     'panel.mutation.attributedRecent': '最近已归因',
     'panel.mutation.state': '状态',
     'panel.mutation.recentChanges': '最近变更',
+    'panel.style.total': '样式变化总数',
+    'panel.style.attributedRecent': '最近已归因',
+    'panel.style.state': '状态',
     'panel.coverage.selectedScope': '选中范围',
     'panel.coverage.sessionStatus': '会话状态',
     'panel.coverage.persistenceModel': '持久化模型',
@@ -234,9 +253,9 @@ const messages = {
     'panel.coverage.recorderWorldValue': 'Main World',
     'panel.coverage.includedNow': '当前已包含',
     'panel.coverage.includedNowValue':
-      '已支持选中范围发现、Root 事件捕获、第一跳异步传播与 DOM mutation 归因。',
+      '已支持选中范围发现、Root 事件捕获、第一跳异步传播、DOM mutation 归因与样式证据采集。',
     'panel.coverage.nextMilestone': '下一里程碑',
-    'panel.coverage.nextMilestoneValue': '后续会在此记录时间线上继续补充样式因果。',
+    'panel.coverage.nextMilestoneValue': '后续会在此记录时间线上继续补充 computed style diff 和更深层 CSS 因果。',
     'panel.signal.eventLanded': '事件已落库',
     'panel.signal.eventLandedValue': '左侧应出现最近 Root 事件，同时时间线指标递增。',
     'panel.signal.asyncChain': '异步链路',
@@ -254,9 +273,9 @@ const messages = {
     'panel.check.asyncEvidenceValue': '如果异步类型为空，检查这次交互是否真的调度了后续异步工作。',
     'panel.limit.includedNow': '当前已包含',
     'panel.limit.includedNowValue':
-      '当前可见 Root 事件、第一跳异步上下文以及选中范围内的 DOM mutation。',
+      '当前可见 Root 事件、第一跳异步上下文、选中范围内的 DOM mutation 与样式证据。',
     'panel.limit.stillMissing': '仍未包含',
-    'panel.limit.stillMissingValue': '样式变化和 CSS 因果还没有归因。',
+    'panel.limit.stillMissingValue': 'computed style diff 和更深层 CSS 规则因果还没有包含。',
     'session.scope.notSelected': '未选择',
     'session.scope.targetRootOnly': '仅目标 Root',
     'session.scope.targetAndShadowRoots': (params) => `1 个目标 + ${params.count} 个 shadow root`,
@@ -301,6 +320,7 @@ const messages = {
     'session.metric.rootEvents': 'Root Events',
     'session.metric.contexts': 'Contexts',
     'session.metric.mutations': 'Mutations',
+    'session.metric.styleChanges': 'Style Changes',
     'session.targetRoot.none': '尚未选择目标 Root',
     'session.selectorPreview.none': '请在 popup 中选择当前页面里的一个 Root。',
     'session.async.stateObserved': '已观察到异步传播',
@@ -311,6 +331,11 @@ const messages = {
     'session.mutation.note': '当前会捕获选中范围内的 DOM mutation。样式因果仍未实现。',
     'session.mutation.attributed': '已归因',
     'session.mutation.unattributed': '未归因',
+    'session.style.stateActive': '样式因果已激活',
+    'session.style.stateWaiting': '等待样式变化',
+    'session.style.note': '当前会捕获选中范围内 attribute 和 inline CSSOM 的样式证据。',
+    'session.style.attributed': '已归因',
+    'session.style.unattributed': '未归因',
     'session.status.idle': '空闲',
     'session.status.selecting': '选择中',
     'session.status.recording': '记录中',
@@ -366,6 +391,10 @@ export function formatPhaseLabel(phaseLabel: string, translator: UiTranslator): 
 
   if (phaseLabel === 'Milestone 4 mutation attribution foundation') {
     return translator.t('phase.milestone4');
+  }
+
+  if (phaseLabel === 'Milestone 5 style causality foundation') {
+    return translator.t('phase.milestone5');
   }
 
   return phaseLabel;

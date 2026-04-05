@@ -17,9 +17,11 @@ function createSnapshot(
       contextCount: 0,
       asyncContextCount: 0,
       mutationCount: 0,
+      styleChangeCount: 0,
       recentAsyncContextKinds: [],
       recentRootEvents: [],
       recentMutations: [],
+      recentStyleChanges: [],
     },
     ...overrides,
   };
@@ -244,6 +246,83 @@ describe('buildSessionViewModel', () => {
           typeLabel: 'childList',
           targetLabel: 'node-2',
           timeLabel: '10:04:08.222',
+          attributionLabel: 'Attributed',
+        },
+      ],
+    });
+  });
+
+  it('builds style diagnostics for recent recorder changes', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        phaseLabel: 'Milestone 5 style causality foundation',
+        session: {
+          sessionId: 'session-4',
+          tabId: 5,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+        },
+        recorder: {
+          bootstrapped: true,
+          observedRootCount: 1,
+          observedNodeCount: 9,
+          rootEventCount: 1,
+          contextCount: 2,
+          asyncContextCount: 1,
+          mutationCount: 2,
+          styleChangeCount: 3,
+          recentAsyncContextKinds: ['message-channel'],
+          recentRootEvents: [],
+          recentMutations: [],
+          recentStyleChanges: [
+            {
+              styleChangeId: 'style-change-3',
+              source: 'cssom-set-property',
+              property: 'color',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 10, 123),
+              targetLabel: 'node-3',
+              hasAttribution: false,
+            },
+            {
+              styleChangeId: 'style-change-2',
+              source: 'class-change',
+              property: 'class',
+              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 111),
+              targetLabel: 'node-2',
+              hasAttribution: true,
+            },
+          ],
+        },
+      }),
+      translator
+    );
+
+    expect(view.phaseLabel).toBe('Milestone 5 style causality foundation');
+    expect(view.metrics[5]).toEqual({ label: 'Style Changes', value: '3' });
+    expect(view.styleSummary).toEqual({
+      styleChangeCount: '3',
+      attributedCount: '1',
+      stateLabel: 'Style causality active',
+      note: 'Style evidence is captured for attribute and inline CSSOM changes inside the selected scope.',
+      recentStyleChanges: [
+        {
+          styleChangeId: 'style-change-3',
+          sourceLabel: 'cssom-set-property',
+          propertyLabel: 'color',
+          targetLabel: 'node-3',
+          timeLabel: '10:04:10.123',
+          attributionLabel: 'Unattributed',
+        },
+        {
+          styleChangeId: 'style-change-2',
+          sourceLabel: 'class-change',
+          propertyLabel: 'class',
+          targetLabel: 'node-2',
+          timeLabel: '10:04:09.111',
           attributionLabel: 'Attributed',
         },
       ],

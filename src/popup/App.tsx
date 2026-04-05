@@ -6,7 +6,7 @@ import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/sh
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 4 mutation attribution foundation',
+  phaseLabel: 'Milestone 5 style causality foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
@@ -15,9 +15,11 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     contextCount: 0,
     asyncContextCount: 0,
     mutationCount: 0,
+    styleChangeCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
+    recentStyleChanges: [],
   },
 };
 

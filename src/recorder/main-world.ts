@@ -3,6 +3,7 @@ import type {
   MutationDraft,
   ObservedRootDraft,
   RootEventDraft,
+  StyleChangeDraft,
 } from '@/shared/types';
 export { MAIN_WORLD_MESSAGE_SOURCE, ROOT_CAPTURE_ACTIVATE_EVENT } from '@/shared/recorder-protocol';
 
@@ -98,6 +99,8 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
   const nativeSetTimeout = schedulerHost.setTimeout.bind(schedulerHost);
   const nativeMessagePort =
     typeof globalThis.MessagePort === 'function' ? globalThis.MessagePort : null;
+  const nativeCssStyleDeclaration =
+    typeof globalThis.CSSStyleDeclaration === 'function' ? globalThis.CSSStyleDeclaration : null;
   const nativeRequestAnimationFrame =
     typeof schedulerHost.requestAnimationFrame === 'function'
       ? schedulerHost.requestAnimationFrame.bind(schedulerHost)
@@ -267,6 +270,27 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     );
   };
 
+  const emitRecorderStyleChanges = (
+    activationToken: string,
+    styleChanges: StyleChangeDraft[]
+  ): void => {
+    if (styleChanges.length === 0) {
+      return;
+    }
+
+    targetWindow.postMessage(
+      {
+        source: mainWorldMessageSource,
+        type: 'RECORDER_STYLE_CHANGES',
+        payload: {
+          activationToken,
+          styleChanges,
+        },
+      },
+      '*'
+    );
+  };
+
   const retainMutationAttribution = (state: MutationAttributionState): void => {
     const retainedState = { ...state };
     retainedMutationAttribution = retainedState;
@@ -288,6 +312,10 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     }
 
     return retainedMutationAttribution;
+  };
+
+  const getCurrentStyleAttribution = (): MutationAttributionState | null => {
+    return getCurrentMutationAttribution();
   };
 
   const getActiveScheduleState = (): { activationToken: string; rootEventId: string; parentContextId: string } | null => {
@@ -475,6 +503,82 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
         );
       };
     }
+
+    if (nativeCssStyleDeclaration) {
+      const nativeSetProperty = nativeCssStyleDeclaration.prototype.setProperty;
+      const nativeRemoveProperty = nativeCssStyleDeclaration.prototype.removeProperty;
+
+      nativeCssStyleDeclaration.prototype.setProperty = function setPropertyWithAttribution(
+        this: CSSStyleDeclaration,
+        property: string,
+        value: string | null,
+        priority?: string
+      ): void {
+        const target = findStyleDeclarationTarget(this);
+        const oldValue = this.getPropertyValue(property);
+
+        nativeSetProperty.call(this, property, value, priority);
+
+        if (!target || !activeActivationToken) {
+          return;
+        }
+
+        const attribution = getCurrentStyleAttribution();
+        emitRecorderStyleChanges(activeActivationToken, [
+          {
+            timestamp: Date.now(),
+            targetNodeKey: getNodeId(target),
+            rootEventId:
+              attribution?.activationToken === activeActivationToken
+                ? attribution.rootEventId
+                : undefined,
+            contextId:
+              attribution?.activationToken === activeActivationToken
+                ? attribution.contextId
+                : undefined,
+            source: 'cssom-set-property',
+            property,
+            oldValue,
+            newValue: this.getPropertyValue(property),
+          },
+        ]);
+      };
+
+      nativeCssStyleDeclaration.prototype.removeProperty = function removePropertyWithAttribution(
+        this: CSSStyleDeclaration,
+        property: string
+      ): string {
+        const target = findStyleDeclarationTarget(this);
+        const oldValue = this.getPropertyValue(property);
+        const removedValue = nativeRemoveProperty.call(this, property);
+
+        if (!target || !activeActivationToken) {
+          return removedValue;
+        }
+
+        const attribution = getCurrentStyleAttribution();
+        emitRecorderStyleChanges(activeActivationToken, [
+          {
+            timestamp: Date.now(),
+            targetNodeKey: getNodeId(target),
+            rootEventId:
+              attribution?.activationToken === activeActivationToken
+                ? attribution.rootEventId
+                : undefined,
+            contextId:
+              attribution?.activationToken === activeActivationToken
+                ? attribution.contextId
+                : undefined,
+            source: 'cssom-remove-property',
+            property,
+            oldValue,
+            newValue: this.getPropertyValue(property),
+          },
+        ]);
+
+        return removedValue;
+      };
+    }
   };
 
   installSchedulerWrappers();
@@ -631,6 +735,75 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     return root instanceof ShadowRoot && observedShadowRoots.has(root);
   };
 
+  const createStyleChangeDraft = (
+    target: Element,
+    source: StyleChangeDraft['source'],
+    property: string,
+    oldValue: string,
+    newValue: string
+  ): StyleChangeDraft | null => {
+    if (!activeActivationToken || !isNodeInObservedScope(target)) {
+      return null;
+    }
+
+    const attribution = getCurrentStyleAttribution();
+
+    return {
+      timestamp: Date.now(),
+      targetNodeKey: getNodeId(target),
+      rootEventId:
+        attribution?.activationToken === activeActivationToken ? attribution.rootEventId : undefined,
+      contextId:
+        attribution?.activationToken === activeActivationToken ? attribution.contextId : undefined,
+      source,
+      property,
+      oldValue,
+      newValue,
+    };
+  };
+
+  const collectObservedElements = (): Element[] => {
+    if (!activeRoot) {
+      return [];
+    }
+
+    const elements: Element[] = [];
+    const queue: Array<Element | ShadowRoot> = [activeRoot, ...observedShadowRoots];
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) {
+        continue;
+      }
+
+      if (current instanceof Element) {
+        elements.push(current);
+      }
+
+      Array.from(current.children).forEach((child) => {
+        queue.push(child);
+        if (child.shadowRoot && observedShadowRoots.has(child.shadowRoot)) {
+          queue.push(child.shadowRoot);
+        }
+      });
+    }
+
+    return elements;
+  };
+
+  const findStyleDeclarationTarget = (declaration: CSSStyleDeclaration): Element | null => {
+    const candidates = collectObservedElements();
+
+    for (const element of candidates) {
+      const styleOwner = element as Element & { style?: CSSStyleDeclaration };
+      if (styleOwner.style === declaration) {
+        return element;
+      }
+    }
+
+    return null;
+  };
+
   const toMutationDraft = (record: MutationRecord): MutationDraft | null => {
     if (!activeRoot || !activeActivationToken || !isNodeInObservedScope(record.target)) {
       return null;
@@ -673,6 +846,40 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
     return draft;
   };
 
+  const toStyleChangeDrafts = (record: MutationRecord): StyleChangeDraft[] => {
+    if (record.type !== 'attributes' || !(record.target instanceof Element) || !record.attributeName) {
+      return [];
+    }
+
+    if (record.attributeName === activationTokenAttribute) {
+      return [];
+    }
+
+    if (record.attributeName === 'style') {
+      const draft = createStyleChangeDraft(
+        record.target,
+        'style-attribute',
+        'style',
+        record.oldValue ?? '',
+        record.target.getAttribute('style') ?? ''
+      );
+      return draft ? [draft] : [];
+    }
+
+    if (record.attributeName === 'class') {
+      const draft = createStyleChangeDraft(
+        record.target,
+        'class-change',
+        'class',
+        record.oldValue ?? '',
+        record.target.getAttribute('class') ?? ''
+      );
+      return draft ? [draft] : [];
+    }
+
+    return [];
+  };
+
   const installMutationObserver = (root: Element, shadowRoots: ShadowRoot[]): void => {
     activeMutationObserver?.disconnect();
 
@@ -684,8 +891,10 @@ export function installMainWorldRecorder(targetWindow: Window = window): void {
       const mutations = records
         .map((record) => toMutationDraft(record))
         .filter((draft): draft is MutationDraft => draft !== null);
+      const styleChanges = records.flatMap((record) => toStyleChangeDrafts(record));
 
       emitRecorderMutations(activeActivationToken, mutations);
+      emitRecorderStyleChanges(activeActivationToken, styleChanges);
     });
 
     observer.observe(root, {

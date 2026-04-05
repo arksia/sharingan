@@ -50,6 +50,23 @@ export interface SessionMutationSummary {
   note: string;
 }
 
+export interface SessionRecentStyleChange {
+  styleChangeId: string;
+  sourceLabel: string;
+  propertyLabel: string;
+  targetLabel: string;
+  timeLabel: string;
+  attributionLabel: string;
+}
+
+export interface SessionStyleSummary {
+  styleChangeCount: string;
+  attributedCount: string;
+  recentStyleChanges: SessionRecentStyleChange[];
+  stateLabel: string;
+  note: string;
+}
+
 export interface SessionSignalSummary {
   rootEvents: SessionRecentRootEvent[];
   asyncKinds: string[];
@@ -70,6 +87,7 @@ export interface SessionViewModel {
   recentRootEvents: SessionRecentRootEvent[];
   asyncSummary: SessionAsyncSummary;
   mutationSummary: SessionMutationSummary;
+  styleSummary: SessionStyleSummary;
   signalSummary: SessionSignalSummary;
 }
 
@@ -121,6 +139,12 @@ function formatMutationAttribution(hasAttribution: boolean, translator: UiTransl
     : translator.t('session.mutation.unattributed');
 }
 
+function formatStyleAttribution(hasAttribution: boolean, translator: UiTranslator): string {
+  return hasAttribution
+    ? translator.t('session.style.attributed')
+    : translator.t('session.style.unattributed');
+}
+
 export function buildSessionViewModel(
   snapshot: SessionStatusSnapshot,
   translator: UiTranslator = createTranslator()
@@ -146,9 +170,21 @@ export function buildSessionViewModel(
     timeLabel: formatTimeLabel(mutation.timestamp),
     attributionLabel: formatMutationAttribution(mutation.hasAttribution, translator),
   }));
+  const recentStyleChanges = (recorder.recentStyleChanges ?? []).map((styleChange) => ({
+    styleChangeId: styleChange.styleChangeId,
+    sourceLabel: styleChange.source,
+    propertyLabel: styleChange.property,
+    targetLabel: styleChange.targetLabel,
+    timeLabel: formatTimeLabel(styleChange.timestamp),
+    attributionLabel: formatStyleAttribution(styleChange.hasAttribution, translator),
+  }));
   const mutationCount = recorder.mutationCount ?? 0;
+  const styleChangeCount = recorder.styleChangeCount ?? 0;
   const attributedRecentMutations = (recorder.recentMutations ?? []).filter(
     (mutation) => mutation.hasAttribution
+  ).length;
+  const attributedRecentStyleChanges = (recorder.recentStyleChanges ?? []).filter(
+    (styleChange) => styleChange.hasAttribution
   ).length;
 
   let stageLabel = translator.t('session.stage.idle');
@@ -259,6 +295,7 @@ export function buildSessionViewModel(
       { label: translator.t('session.metric.rootEvents'), value: String(rootEventCount) },
       { label: translator.t('session.metric.contexts'), value: String(contextCount) },
       { label: translator.t('session.metric.mutations'), value: String(mutationCount) },
+      { label: translator.t('session.metric.styleChanges'), value: String(styleChangeCount) },
     ],
     pipeline,
     recentRootEvents,
@@ -281,6 +318,16 @@ export function buildSessionViewModel(
           ? translator.t('session.mutation.stateActive')
           : translator.t('session.mutation.stateWaiting'),
       note: translator.t('session.mutation.note'),
+    },
+    styleSummary: {
+      styleChangeCount: String(styleChangeCount),
+      attributedCount: String(attributedRecentStyleChanges),
+      recentStyleChanges,
+      stateLabel:
+        styleChangeCount > 0
+          ? translator.t('session.style.stateActive')
+          : translator.t('session.style.stateWaiting'),
+      note: translator.t('session.style.note'),
     },
     signalSummary: {
       rootEvents: recentRootEvents,

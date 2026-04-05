@@ -6,7 +6,7 @@ import type { SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 4 mutation attribution foundation',
+  phaseLabel: 'Milestone 5 style causality foundation',
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,
@@ -15,9 +15,11 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
     contextCount: 0,
     asyncContextCount: 0,
     mutationCount: 0,
+    styleChangeCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
+    recentStyleChanges: [],
   },
 };
 
@@ -219,6 +221,42 @@ export default function PanelApp() {
               )}
             </div>
             <p>{view.mutationSummary.note}</p>
+          </div>
+          <div className="panel-card">
+            <span className="card-label">{translator.t('panel.card.styleDiagnostics')}</span>
+            <div className="details-table">
+              <div className="details-row">
+                <span>{translator.t('panel.style.total')}</span>
+                <strong>{view.styleSummary.styleChangeCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.style.attributedRecent')}</span>
+                <strong>{view.styleSummary.attributedCount}</strong>
+              </div>
+              <div className="details-row">
+                <span>{translator.t('panel.style.state')}</span>
+                <strong>{view.styleSummary.stateLabel}</strong>
+              </div>
+            </div>
+            <div className="style-list">
+              {view.styleSummary.recentStyleChanges.length > 0 ? (
+                view.styleSummary.recentStyleChanges.map((styleChange) => (
+                  <div key={styleChange.styleChangeId} className="style-item">
+                    <div className="style-item-header">
+                      <span className="signal-badge">{styleChange.sourceLabel}</span>
+                      <time className="timeline-time">{styleChange.timeLabel}</time>
+                    </div>
+                    <strong className="timeline-target">
+                      {styleChange.targetLabel} · {styleChange.propertyLabel}
+                    </strong>
+                    <span className="style-attribution">{styleChange.attributionLabel}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="signal-empty">{translator.t('panel.empty.noStyleChanges')}</p>
+              )}
+            </div>
+            <p>{view.styleSummary.note}</p>
           </div>
           <div className="panel-card">
             <span className="card-label">{translator.t('panel.card.coverage')}</span>

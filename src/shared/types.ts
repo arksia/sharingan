@@ -37,9 +37,11 @@ export interface RecorderSummary {
   contextCount?: number;
   asyncContextCount?: number;
   mutationCount?: number;
+  styleChangeCount?: number;
   recentAsyncContextKinds?: AsyncContextKind[];
   recentRootEvents?: RecorderTimelineSummaryItem[];
   recentMutations?: RecorderMutationSummaryItem[];
+  recentStyleChanges?: RecorderStyleSummaryItem[];
 }
 
 export interface RootEventDraft {
@@ -88,6 +90,22 @@ export interface RecorderMutationsPayload {
   mutations: MutationDraft[];
 }
 
+export interface StyleChangeDraft {
+  rootEventId?: string;
+  contextId?: string;
+  timestamp: Timestamp;
+  targetNodeKey: string;
+  source: StyleChangeLog['source'];
+  property: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface RecorderStyleChangesPayload {
+  activationToken: string;
+  styleChanges: StyleChangeDraft[];
+}
+
 export interface RecorderTimelineSummaryItem {
   eventId: string;
   type: string;
@@ -98,6 +116,15 @@ export interface RecorderTimelineSummaryItem {
 export interface RecorderMutationSummaryItem {
   mutationId: string;
   type: MutationRecordLog['type'];
+  timestamp: Timestamp;
+  targetLabel: string;
+  hasAttribution: boolean;
+}
+
+export interface RecorderStyleSummaryItem {
+  styleChangeId: string;
+  source: StyleChangeLog['source'];
+  property: string;
   timestamp: Timestamp;
   targetLabel: string;
   hasAttribution: boolean;
@@ -193,6 +220,7 @@ export interface StyleChangeLog {
     | 'class-change'
     | 'style-attribute'
     | 'cssom-set-property'
+    | 'cssom-remove-property'
     | 'computed-style-sample';
   property: string;
   oldValue: string;
@@ -210,6 +238,7 @@ export type MessageType =
   | 'RECORDER_ROOT_EVENTS'
   | 'RECORDER_CONTEXTS'
   | 'RECORDER_MUTATIONS'
+  | 'RECORDER_STYLE_CHANGES'
   | 'STOP_SESSION'
   | 'GET_SESSION_STATUS'
   | 'SESSION_STATUS';

@@ -4,6 +4,7 @@ import {
   createMutationRecords,
   createObservedRootRecords,
   createRootEventRecords,
+  createStyleChangeRecords,
 } from './recording';
 import { installMainWorldRecorder } from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
@@ -13,6 +14,7 @@ import type {
   RecorderContextsPayload,
   RecorderMutationsPayload,
   RecorderRootEventsPayload,
+  RecorderStyleChangesPayload,
   RootCaptureActivationPayload,
   RootSelectionPayload,
   SessionRecord,
@@ -213,6 +215,23 @@ onMessage(async (message) => {
 
       await sessionStore.appendMutations(
         createMutationRecords(session.sessionId, payload.mutations)
+      );
+      await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_STYLE_CHANGES': {
+      const payload = message.payload as RecorderStyleChangesPayload;
+      const session = await sessionStore.getCurrent();
+      if (!hasMatchingActivationToken(session, payload.activationToken) || payload.styleChanges.length === 0) {
+        return { success: true } satisfies CommandResponse;
+      }
+
+      await sessionStore.appendStyleChanges(
+        createStyleChangeRecords(session.sessionId, payload.styleChanges)
       );
       await broadcastStatus();
 

@@ -454,6 +454,186 @@ describe('installMainWorldRecorder', () => {
     }
   });
 
+  it('emits style evidence for in-scope style and class changes during an active root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.classList.add('is-active');
+      selectedRoot.setAttribute('style', 'display: none;');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-style-attributes' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const rootEventMessage = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS') as
+      | {
+          payload?: {
+            rootEvents?: { eventId?: string }[];
+            contexts?: { contextId?: string; kind?: string }[];
+          };
+        }
+      | undefined;
+
+    const rootEventId = rootEventMessage?.payload?.rootEvents?.[0]?.eventId;
+    const contextId = rootEventMessage?.payload?.contexts?.find(
+      (context) => context.kind === 'event-sync'
+    )?.contextId;
+
+    const styleMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLE_CHANGES');
+
+    const styleChanges = styleMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { styleChanges?: unknown[] };
+      }).payload;
+      return payload?.styleChanges ?? [];
+    });
+
+    expect(styleMessages.length).toBeGreaterThan(0);
+    expect(styleChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'class-change',
+          targetNodeKey: expect.any(String),
+          rootEventId,
+          contextId,
+        }),
+        expect.objectContaining({
+          source: 'style-attribute',
+          targetNodeKey: expect.any(String),
+          rootEventId,
+          contextId,
+        }),
+      ])
+    );
+  });
+
+  it('emits cssom style evidence for property writes scheduled from a root event', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.style.setProperty('color', 'red');
+      selectedRoot.style.removeProperty('color');
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-style-cssom' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const styleMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLE_CHANGES');
+
+    const styleChanges = styleMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { styleChanges?: unknown[] };
+      }).payload;
+      return payload?.styleChanges ?? [];
+    });
+
+    expect(styleMessages.length).toBeGreaterThan(0);
+    expect(styleChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'cssom-set-property',
+          property: 'color',
+          newValue: 'red',
+        }),
+        expect.objectContaining({
+          source: 'cssom-remove-property',
+          property: 'color',
+        }),
+      ])
+    );
+  });
+
+  it('does not guess style attribution after the event task has fully ended', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-style-late' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    postMessage.mockClear();
+
+    selectedRoot.style.setProperty('display', 'block');
+    await Promise.resolve();
+
+    const styleMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLE_CHANGES');
+
+    const styleChanges = styleMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { styleChanges?: { source?: string; rootEventId?: string; contextId?: string }[] };
+      }).payload;
+      return payload?.styleChanges ?? [];
+    });
+
+    const cssomChange = styleChanges.find((styleChange) => styleChange.source === 'cssom-set-property');
+
+    expect(styleMessages.length).toBeGreaterThan(0);
+    expect(cssomChange).toMatchObject({
+      rootEventId: undefined,
+      contextId: undefined,
+    });
+  });
+
   it('includes one event-sync context with each root event payload', () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;

@@ -5,6 +5,7 @@ import type {
   MutationRecordLog,
   ObservedRootRecord,
   RootEventRecord,
+  StyleChangeLog,
 } from './types';
 
 class MemoryAdapter implements SessionStoreAdapter {
@@ -210,6 +211,51 @@ describe('createSessionStore', () => {
     expect(snapshot.recorder.recentMutations?.[1]?.timestamp).toBeGreaterThan(
       snapshot.recorder.recentMutations?.[2]?.timestamp ?? 0
     );
+  });
+
+  it('tracks recent style diagnostics from persisted style logs', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 235;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(14);
+    await store.setSelectedRoot({
+      label: 'section#styles',
+      selectorPreview: 'body > section#styles',
+      activationToken: 'token-style',
+    });
+    await store.markRecorderBootstrapped();
+
+    const styleChanges: StyleChangeLog[] = Array.from({ length: 24 }, (_, index) => ({
+      styleChangeId: `style-change-${index + 1}`,
+      sessionId: session.sessionId,
+      timestamp: now + index,
+      targetNodeId: `node-${index + 1}`,
+      rootEventId: index % 3 === 0 ? `event-${index + 1}` : undefined,
+      contextId: index % 3 === 0 ? `context-${index + 1}` : undefined,
+      source: index % 2 === 0 ? 'style-attribute' : 'cssom-set-property',
+      property: index % 2 === 0 ? 'display' : 'color',
+      oldValue: '',
+      newValue: index % 2 === 0 ? 'none' : 'red',
+    }));
+
+    await store.appendStyleChanges(styleChanges);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recorder.styleChangeCount).toBe(24);
+    expect(snapshot.recorder.recentStyleChanges).toHaveLength(20);
+    expect(snapshot.recorder.recentStyleChanges?.[0]).toMatchObject({
+      styleChangeId: 'style-change-24',
+      source: 'cssom-set-property',
+      targetLabel: 'node-24',
+      hasAttribution: false,
+    });
   });
 
   it('derives async context summary from persisted execution contexts', async () => {
@@ -504,6 +550,61 @@ describe('createSessionStore', () => {
     snapshot = await store.getSnapshot();
     expect(snapshot.recorder.mutationCount).toBe(0);
     expect(snapshot.recorder.recentMutations).toEqual([]);
+  });
+
+  it('rejects style appends when session is stale or stopped', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 345;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(15);
+    await store.setSelectedRoot({
+      label: 'section#root',
+      selectorPreview: 'body > section#root',
+      activationToken: 'token-7',
+    });
+    await store.markRecorderBootstrapped();
+
+    await store.appendStyleChanges([
+      {
+        styleChangeId: 'style-stale',
+        sessionId: 'session-999',
+        timestamp: now,
+        targetNodeId: 'node-9',
+        source: 'style-attribute',
+        property: 'display',
+        oldValue: '',
+        newValue: 'none',
+      },
+    ]);
+
+    let snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.styleChangeCount).toBe(0);
+    expect(snapshot.recorder.recentStyleChanges).toEqual([]);
+
+    await store.stopCurrent();
+
+    await store.appendStyleChanges([
+      {
+        styleChangeId: 'style-stopped',
+        sessionId: session.sessionId,
+        timestamp: now + 1,
+        targetNodeId: 'node-10',
+        source: 'cssom-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
+      },
+    ]);
+
+    snapshot = await store.getSnapshot();
+    expect(snapshot.recorder.styleChangeCount).toBe(0);
+    expect(snapshot.recorder.recentStyleChanges).toEqual([]);
   });
 
   it('serializes recorder summary updates to avoid clobbering', async () => {

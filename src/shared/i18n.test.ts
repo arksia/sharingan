@@ -23,6 +23,9 @@ describe('i18n', () => {
     expect(formatPhaseLabel('Milestone 4 mutation attribution foundation', translator)).toBe(
       '里程碑 4 DOM mutation 归因基础'
     );
+    expect(formatPhaseLabel('Milestone 5 style causality foundation', translator)).toBe(
+      '里程碑 5 样式因果基础'
+    );
     expect(formatSessionStatus('recording', translator)).toBe('记录中');
     expect(formatSessionStatus('idle', translator)).toBe('空闲');
   });

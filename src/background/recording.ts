@@ -8,6 +8,8 @@ import type {
   ObservedRootRecord,
   RootEventDraft,
   RootEventRecord,
+  StyleChangeDraft,
+  StyleChangeLog,
 } from '@/shared/types';
 
 export function createObservedRootRecords(
@@ -73,5 +75,24 @@ export function createMutationRecords(
     attributeName: mutation.attributeName,
     oldValue: mutation.oldValue,
     newValue: mutation.newValue,
+  }));
+}
+
+export function createStyleChangeRecords(
+  sessionId: string,
+  styleChanges: StyleChangeDraft[],
+  createId: (prefix: string) => string = (prefix) => generateId(prefix)
+): StyleChangeLog[] {
+  return styleChanges.map((styleChange) => ({
+    styleChangeId: createId('style-change'),
+    sessionId,
+    rootEventId: styleChange.rootEventId,
+    contextId: styleChange.contextId,
+    timestamp: styleChange.timestamp,
+    targetNodeId: styleChange.targetNodeKey,
+    source: styleChange.source,
+    property: styleChange.property,
+    oldValue: styleChange.oldValue,
+    newValue: styleChange.newValue,
   }));
 }

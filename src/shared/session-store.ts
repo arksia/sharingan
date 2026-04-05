@@ -10,9 +10,10 @@ import type {
   SessionRecord,
   SessionStatus,
   SessionStatusSnapshot,
+  StyleChangeLog,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 4 mutation attribution foundation';
+const PHASE_LABEL = 'Milestone 5 style causality foundation';
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';
@@ -70,9 +71,11 @@ function createEmptyRecorderSummary(): RecorderSummary {
     contextCount: 0,
     asyncContextCount: 0,
     mutationCount: 0,
+    styleChangeCount: 0,
     recentAsyncContextKinds: [],
     recentRootEvents: [],
     recentMutations: [],
+    recentStyleChanges: [],
   };
 }
 
@@ -90,6 +93,10 @@ function executionContextsKey(sessionId: string): string {
 
 function mutationsKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.mutations`;
+}
+
+function styleChangesKey(sessionId: string): string {
+  return `sharingan.session.${sessionId}.style-changes`;
 }
 
 function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
@@ -132,6 +139,23 @@ function buildRecentMutations(
       timestamp: mutation.timestamp,
       targetLabel: mutation.targetNodeId,
       hasAttribution: Boolean(mutation.rootEventId || mutation.contextId),
+    }));
+}
+
+function buildRecentStyleChanges(
+  styleChanges: StyleChangeLog[]
+): RecorderSummary['recentStyleChanges'] {
+  return styleChanges
+    .slice()
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 20)
+    .map((styleChange) => ({
+      styleChangeId: styleChange.styleChangeId,
+      source: styleChange.source,
+      property: styleChange.property,
+      timestamp: styleChange.timestamp,
+      targetLabel: styleChange.targetNodeId,
+      hasAttribution: Boolean(styleChange.rootEventId || styleChange.contextId),
     }));
 }
 
@@ -195,6 +219,7 @@ export function createSessionStore({
         await adapter.set(rootEventsKey(session.sessionId), [] as RootEventRecord[]);
         await adapter.set(executionContextsKey(session.sessionId), [] as ExecutionContextRecord[]);
         await adapter.set(mutationsKey(session.sessionId), [] as MutationRecordLog[]);
+        await adapter.set(styleChangesKey(session.sessionId), [] as StyleChangeLog[]);
         return session;
       });
     },
@@ -341,6 +366,31 @@ export function createSessionStore({
           ...summary,
           mutationCount: next.length,
           recentMutations: buildRecentMutations(next),
+        });
+      });
+    },
+
+    async appendStyleChanges(styleChanges: StyleChangeLog[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!isRecordingSession(currentSession) || styleChanges.length === 0) {
+          return;
+        }
+
+        if (!recordsMatchSession(styleChanges, currentSession.sessionId)) {
+          return;
+        }
+
+        const key = styleChangesKey(currentSession.sessionId);
+        const existing = (await adapter.get<StyleChangeLog[]>(key)) ?? [];
+        const next = existing.concat(styleChanges);
+        const summary = await getRecorderSummary();
+
+        await adapter.set(key, next);
+        await setRecorderSummary({
+          ...summary,
+          styleChangeCount: next.length,
+          recentStyleChanges: buildRecentStyleChanges(next),
         });
       });
     },
