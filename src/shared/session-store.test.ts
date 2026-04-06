@@ -1129,7 +1129,7 @@ describe('createSessionStore', () => {
     expect(unchangedWindow?.edges).toEqual([]);
   });
 
-  it('projects compatibility recorder appends into the active recording window', async () => {
+  it('appends window updates into the active recording window', async () => {
     const adapter = new MemoryAdapter();
     let now = 1100;
     let id = 0;
@@ -1139,75 +1139,47 @@ describe('createSessionStore', () => {
       createId: (prefix) => `${prefix}-${++id}`,
     });
 
-    const session = await store.beginSelection(53);
+    await store.beginSelection(53);
     await store.setSelectedRoot({
       label: 'section#flow-projection',
       selectorPreview: 'body > section#flow-projection',
       activationToken: 'token-flow-projection',
     });
 
-    await store.appendRootEvents([
-      {
-        eventId: 'event-1',
-        sessionId: session.sessionId,
-        type: 'click',
-        timestamp: 1101,
-        targetNodeId: 'node-1',
-        targetLabel: 'button#save',
-      },
-    ]);
-
-    await store.appendMutations([
-      {
-        mutationId: 'mutation-1',
-        sessionId: session.sessionId,
-        timestamp: 1102,
-        type: 'childList',
-        targetNodeId: 'node-1',
-        addedNodeIds: ['node-2'],
-      },
-    ]);
-
-    await store.appendStyleChanges([
-      {
-        styleChangeId: 'style-change-1',
-        sessionId: session.sessionId,
-        timestamp: 1103,
-        targetNodeId: 'node-1',
-        source: 'cssom-set-property',
-        property: 'color',
-        oldValue: '',
-        newValue: 'red',
-      },
-    ]);
+    const currentWindow = await (
+      store as unknown as {
+        getCurrentWindow: () => Promise<{ windowId: string } | null>;
+      }
+    ).getCurrentWindow();
 
     await (
       store as unknown as {
-        appendComputedStyleDiffs: (
-          diffs: Array<{
-            computedStyleDiffId: string;
-            sessionId: string;
-            timestamp: number;
-            targetNodeId: string;
-            source: 'cssom-set-property';
-            property: string;
-            oldValue: string;
-            newValue: string;
-          }>
-        ) => Promise<void>;
+        appendWindowNodes: (windowId: string, nodes: FlowNode[], edges: FlowEdge[]) => Promise<void>;
       }
-    ).appendComputedStyleDiffs([
-      {
-        computedStyleDiffId: 'computed-diff-1',
-        sessionId: session.sessionId,
-        timestamp: 1104,
-        targetNodeId: 'node-1',
-        source: 'cssom-set-property',
-        property: 'opacity',
-        oldValue: '1',
-        newValue: '0',
-      },
-    ]);
+    ).appendWindowNodes(
+      currentWindow!.windowId,
+      [
+        {
+          id: 'event-1',
+          kind: 'event',
+          timestamp: 1101,
+          targetNodeId: 'node-1',
+        },
+        {
+          id: 'effect-1',
+          kind: 'effect',
+          timestamp: 1104,
+          targetNodeId: 'node-1',
+        },
+      ],
+      [
+        {
+          sourceId: 'event-1',
+          targetId: 'effect-1',
+          kind: 'causal',
+        },
+      ]
+    );
 
     const snapshot = await store.getSnapshot();
 
@@ -1220,22 +1192,19 @@ describe('createSessionStore', () => {
           timestamp: 1101,
         }),
         expect.objectContaining({
-          id: 'mutation-1',
-          kind: 'dom-change',
-          targetNodeId: 'node-1',
-          timestamp: 1102,
-        }),
-        expect.objectContaining({
-          id: 'style-change-1',
-          kind: 'style-change',
-          targetNodeId: 'node-1',
-          timestamp: 1103,
-        }),
-        expect.objectContaining({
-          id: 'computed-diff-1',
+          id: 'effect-1',
           kind: 'effect',
           targetNodeId: 'node-1',
           timestamp: 1104,
+        }),
+      ])
+    );
+    expect(snapshot.recordingWindow?.edges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceId: 'event-1',
+          targetId: 'effect-1',
+          kind: 'causal',
         }),
       ])
     );

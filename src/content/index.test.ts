@@ -29,17 +29,17 @@ describe('content recorder forwarding', () => {
     await import('./index');
   });
 
-  it('forwards recorder messages without requiring a selected-root token match', async () => {
+  it('forwards recorder window updates without requiring a selected-root token match', async () => {
     window.dispatchEvent(
       new MessageEvent('message', {
         source: window,
         data: {
           source: 'sharingan:main-world',
-          type: 'RECORDER_ROOT_EVENTS',
+          type: 'RECORDER_WINDOW_UPDATE',
           payload: {
             activationToken: 'token-stale',
-            rootEvents: [],
-            contexts: [],
+            nodes: [],
+            edges: [],
           },
         },
       })
@@ -47,10 +47,10 @@ describe('content recorder forwarding', () => {
 
     await Promise.resolve();
 
-    expect(sendToBackgroundMock).toHaveBeenCalledWith('RECORDER_ROOT_EVENTS', {
+    expect(sendToBackgroundMock).toHaveBeenCalledWith('RECORDER_WINDOW_UPDATE', {
       activationToken: 'token-stale',
-      rootEvents: [],
-      contexts: [],
+      nodes: [],
+      edges: [],
     });
   });
 });

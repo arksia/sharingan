@@ -30,4 +30,49 @@ describe('createRecorderEmitter', () => {
 
     expect(targetWindow.postMessage).not.toHaveBeenCalled();
   });
+
+  it('posts recording window updates with incremental nodes and edges', () => {
+    const targetWindow = {
+      postMessage: vi.fn(),
+    } as unknown as Window;
+    const emitter = createRecorderEmitter(targetWindow, 'sharingan:main-world');
+
+    emitter.emitWindowUpdate('activation-1', [
+      {
+        id: 'event-1',
+        kind: 'event',
+        timestamp: 101,
+        targetNodeId: 'node-1',
+      },
+    ], [
+      {
+        sourceId: 'event-1',
+        targetId: 'task-1',
+        kind: 'causal',
+      },
+    ]);
+
+    expect(targetWindow.postMessage).toHaveBeenCalledWith(
+      {
+        source: 'sharingan:main-world',
+        type: 'RECORDER_WINDOW_UPDATE',
+        payload: {
+          activationToken: 'activation-1',
+          nodes: [
+            expect.objectContaining({
+              id: 'event-1',
+              kind: 'event',
+            }),
+          ],
+          edges: [
+            expect.objectContaining({
+              sourceId: 'event-1',
+              targetId: 'task-1',
+            }),
+          ],
+        },
+      },
+      '*'
+    );
+  });
 });

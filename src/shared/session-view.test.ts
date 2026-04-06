@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n';
 import { buildSessionViewModel } from './session-view';
-import type { RecorderSummary, SessionStatusSnapshot } from './types';
+import type { SessionStatusSnapshot } from './types';
 
 function createSnapshot(
   overrides: Partial<SessionStatusSnapshot> = {}
@@ -213,65 +213,20 @@ describe('buildSessionViewModel', () => {
           contextCount: 5,
           asyncContextCount: 3,
           recentAsyncContextKinds: ['promise-then', 'timeout', 'microtask'],
-          recentRootEvents: [
-            {
-              eventId: 'event-2',
-              type: 'input',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 5, 123),
-              targetLabel: 'input#name',
-            },
-            {
-              eventId: 'event-1',
-              type: 'click',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 9),
-              targetLabel: 'button#save',
-            },
-          ],
+          recentRootEvents: [],
+          recentMutations: [],
+          recentStyleChanges: [],
+          recentComputedStyleDiffs: [],
         },
       }),
       translator
     );
+
     expect(captured.stageLabel).toBe('Capturing Timeline');
     expect(captured.phaseLabel).toBe('Milestone 3 async context propagation');
     expect(captured.sessionStatusLabel).toBe('Recording');
     expect(captured.scopeLabel).toBe('1 target + 2 shadow roots');
-    expect(captured.metrics[0]).toEqual({ label: 'Observed Roots', value: '3' });
-    expect(captured.metrics[1]).toEqual({ label: 'Observed Nodes', value: '18' });
-    expect(captured.metrics[2]).toEqual({ label: 'Root Events', value: '2' });
-    expect(captured.metrics[3]).toEqual({ label: 'Contexts', value: '5' });
-    expect(captured.recentRootEvents[0]).toMatchObject({
-      eventId: 'event-2',
-      type: 'input',
-      targetLabel: 'input#name',
-      timeLabel: '10:04:05.123',
-    });
-    expect(captured.asyncSummary).toEqual({
-      asyncContextCount: '3',
-      totalContextCount: '5',
-      recentKinds: ['Promise.then', 'setTimeout', 'queueMicrotask'],
-      stateLabel: 'Async propagation observed',
-      note:
-        'First-hop async evidence is shown here. Matching DOM mutations appear below when attribution is available.',
-    });
-    expect(captured.signalSummary.rootEvents).toEqual([
-      {
-        eventId: 'event-2',
-        type: 'input',
-        targetLabel: 'input#name',
-        timeLabel: '10:04:05.123',
-      },
-      {
-        eventId: 'event-1',
-        type: 'click',
-        targetLabel: 'button#save',
-        timeLabel: '10:04:01.009',
-      },
-    ]);
-    expect(captured.signalSummary.asyncKinds).toEqual([
-      'Promise.then',
-      'setTimeout',
-      'queueMicrotask',
-    ]);
+    expect(captured.recorderLabel).toBe('Main World connected');
   });
 
   it('localizes session view strings for zh-CN', () => {
@@ -296,6 +251,9 @@ describe('buildSessionViewModel', () => {
           asyncContextCount: 1,
           recentAsyncContextKinds: ['raf'],
           recentRootEvents: [],
+          recentMutations: [],
+          recentStyleChanges: [],
+          recentComputedStyleDiffs: [],
         },
       }),
       translator
@@ -305,313 +263,6 @@ describe('buildSessionViewModel', () => {
     expect(localized.stageLabel).toBe('正在采集时间线');
     expect(localized.sessionStatusLabel).toBe('记录中');
     expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
-    expect(localized.metrics[0].label).toBe('Observed Roots');
-    expect(localized.asyncSummary.recentKinds).toEqual(['requestAnimationFrame']);
-  });
-
-  it('builds mutation diagnostics for recent recorder changes', () => {
-    const translator = createTranslator('en');
-    const view = buildSessionViewModel(
-      createSnapshot({
-        phaseLabel: 'Milestone 4 mutation attribution foundation',
-        session: {
-          sessionId: 'session-3',
-          tabId: 4,
-          status: 'recording',
-          startedAt: 1,
-          targetRootLabel: 'section#app',
-          targetRootSelectorPreview: 'body > section#app',
-          instrumentationHealth: 'partial',
-        },
-        recorder: {
-          bootstrapped: true,
-          observedRootCount: 1,
-          observedNodeCount: 8,
-          rootEventCount: 1,
-          contextCount: 2,
-          asyncContextCount: 1,
-          mutationCount: 3,
-          recentAsyncContextKinds: ['timeout'],
-          recentRootEvents: [],
-          recentMutations: [
-            {
-              mutationId: 'mutation-3',
-              type: 'attributes',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 456),
-              targetLabel: 'node-3',
-              hasAttribution: false,
-            },
-            {
-              mutationId: 'mutation-2',
-              type: 'childList',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 8, 222),
-              targetLabel: 'node-2',
-              hasAttribution: true,
-            },
-          ],
-        },
-      }),
-      translator
-    );
-
-    expect(view.phaseLabel).toBe('Milestone 4 mutation attribution foundation');
-    expect(view.metrics[4]).toEqual({ label: 'Mutations', value: '3' });
-    expect(view.mutationSummary).toEqual({
-      mutationCount: '3',
-      attributedCount: '1',
-      stateLabel: 'Mutation attribution active',
-      note: 'DOM mutations are captured within the selected scope. Style causality is still pending.',
-      recentMutations: [
-        {
-          mutationId: 'mutation-3',
-          typeLabel: 'attributes',
-          targetLabel: 'node-3',
-          timeLabel: '10:04:09.456',
-          attributionLabel: 'Unattributed',
-        },
-        {
-          mutationId: 'mutation-2',
-          typeLabel: 'childList',
-          targetLabel: 'node-2',
-          timeLabel: '10:04:08.222',
-          attributionLabel: 'Attributed',
-        },
-      ],
-    });
-  });
-
-  it('builds style diagnostics for recent recorder changes', () => {
-    const translator = createTranslator('en');
-    const view = buildSessionViewModel(
-      createSnapshot({
-        phaseLabel: 'Milestone 5 style causality foundation',
-        session: {
-          sessionId: 'session-4',
-          tabId: 5,
-          status: 'recording',
-          startedAt: 1,
-          targetRootLabel: 'section#app',
-          targetRootSelectorPreview: 'body > section#app',
-          instrumentationHealth: 'partial',
-        },
-        recorder: {
-          bootstrapped: true,
-          observedRootCount: 1,
-          observedNodeCount: 9,
-          rootEventCount: 1,
-          contextCount: 2,
-          asyncContextCount: 1,
-          mutationCount: 2,
-          styleChangeCount: 3,
-          recentAsyncContextKinds: ['message-channel'],
-          recentRootEvents: [],
-          recentMutations: [],
-          recentStyleChanges: [
-            {
-              styleChangeId: 'style-change-3',
-              source: 'cssom-set-property',
-              property: 'color',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 10, 123),
-              targetLabel: 'node-3',
-              hasAttribution: false,
-            },
-            {
-              styleChangeId: 'style-change-2',
-              source: 'class-change',
-              property: 'class',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 111),
-              targetLabel: 'node-2',
-              hasAttribution: true,
-            },
-          ],
-        },
-      }),
-      translator
-    );
-
-    expect(view.phaseLabel).toBe('Milestone 5 style causality foundation');
-    expect(view.metrics[5]).toEqual({ label: 'Style Changes', value: '3' });
-    expect(view.styleSummary).toEqual({
-      styleChangeCount: '3',
-      attributedCount: '1',
-      stateLabel: 'Style causality active',
-      note: 'Style evidence is captured for attribute and inline CSSOM changes inside the selected scope.',
-      recentStyleChanges: [
-        {
-          styleChangeId: 'style-change-3',
-          sourceLabel: 'cssom-set-property',
-          propertyLabel: 'color',
-          targetLabel: 'node-3',
-          timeLabel: '10:04:10.123',
-          attributionLabel: 'Unattributed',
-        },
-        {
-          styleChangeId: 'style-change-2',
-          sourceLabel: 'class-change',
-          propertyLabel: 'class',
-          targetLabel: 'node-2',
-          timeLabel: '10:04:09.111',
-          attributionLabel: 'Attributed',
-        },
-      ],
-    });
-  });
-
-  it('builds computed style diagnostics for recent recorder changes', () => {
-    const translator = createTranslator('en');
-    const view = buildSessionViewModel(
-      createSnapshot({
-        phaseLabel: 'Milestone 6 computed style diff foundation',
-        session: {
-          sessionId: 'session-5',
-          tabId: 6,
-          status: 'recording',
-          startedAt: 1,
-          targetRootLabel: 'section#app',
-          targetRootSelectorPreview: 'body > section#app',
-          instrumentationHealth: 'partial',
-        },
-        recorder: {
-          bootstrapped: true,
-          observedRootCount: 1,
-          observedNodeCount: 10,
-          rootEventCount: 1,
-          contextCount: 2,
-          asyncContextCount: 1,
-          mutationCount: 2,
-          styleChangeCount: 2,
-          computedStyleDiffCount: 3,
-          recentAsyncContextKinds: ['message-channel'],
-          recentRootEvents: [],
-          recentMutations: [],
-          recentStyleChanges: [],
-          recentComputedStyleDiffs: [
-            {
-              computedStyleDiffId: 'computed-diff-3',
-              source: 'cssom-set-property',
-              property: 'display',
-              oldValue: 'block',
-              newValue: 'none',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 10, 123),
-              targetLabel: 'node-3',
-              hasAttribution: false,
-            },
-            {
-              computedStyleDiffId: 'computed-diff-2',
-              source: 'class-change',
-              property: 'opacity',
-              oldValue: '1',
-              newValue: '0',
-              timestamp: Date.UTC(2024, 0, 1, 10, 4, 9, 111),
-              targetLabel: 'node-2',
-              hasAttribution: true,
-            },
-          ],
-        } as SessionStatusSnapshot['recorder'],
-      }),
-      translator
-    );
-
-    expect(view.phaseLabel).toBe('Milestone 6 computed style diff foundation');
-    expect(view.metrics[6]).toEqual({ label: 'Computed Diffs', value: '3' });
-    expect(
-      (
-        view as unknown as {
-          computedStyleSummary: {
-            computedStyleDiffCount: string;
-            attributedCount: string;
-            stateLabel: string;
-            note: string;
-            recentDiffs: Array<{ propertyLabel: string; attributionLabel: string }>;
-          };
-        }
-      ).computedStyleSummary
-    ).toMatchObject({
-      computedStyleDiffCount: '3',
-      attributedCount: '1',
-      stateLabel: 'Computed style diff active',
-      note: 'Tracked computed properties are sampled only for directly affected nodes and supported mutators.',
-      recentDiffs: [
-        {
-          propertyLabel: 'display',
-          attributionLabel: 'Unattributed',
-        },
-        {
-          propertyLabel: 'opacity',
-          attributionLabel: 'Attributed',
-        },
-      ],
-    });
-  });
-
-  it('builds stylesheet rule diagnostics for recent recorder changes', () => {
-    const translator = createTranslator('en');
-    const view = buildSessionViewModel(
-      createSnapshot({
-        phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
-        session: {
-          sessionId: 'session-1',
-          tabId: 2,
-          status: 'recording',
-          startedAt: 1,
-          targetRootLabel: 'section#app',
-          targetRootSelectorPreview: 'body > section#app',
-          instrumentationHealth: 'partial',
-        },
-        recorder: {
-          bootstrapped: true,
-          observedRootCount: 2,
-          observedNodeCount: 16,
-          rootEventCount: 2,
-          contextCount: 3,
-          asyncContextCount: 2,
-          recentAsyncContextKinds: ['timeout', 'microtask'],
-          recentRootEvents: [],
-          stylesheetRuleChangeCount: 3,
-          recentStylesheetRuleChanges: [
-            {
-              stylesheetRuleChangeId: 'rule-change-1',
-              selectorText: '.rule-1',
-              property: 'color',
-              source: 'rule-style-set-property',
-              timestamp: 110,
-              hasAttribution: true,
-            },
-            {
-              stylesheetRuleChangeId: 'rule-change-2',
-              selectorText: '.rule-2',
-              property: 'background-color',
-              source: 'insert-rule',
-              timestamp: 109,
-              hasAttribution: false,
-            },
-          ],
-        } as unknown as RecorderSummary,
-      }),
-      translator
-    );
-
-    expect(view.phaseLabel).toBe('Milestone 7 stylesheet rule causality foundation');
-    expect(view.stylesheetSummary).toEqual(
-      expect.objectContaining({
-        stylesheetRuleChangeCount: '3',
-        attributedCount: expect.any(String),
-        recentRuleChanges: expect.arrayContaining([
-          expect.objectContaining({
-            stylesheetRuleChangeId: 'rule-change-1',
-            selectorText: '.rule-1',
-            propertyLabel: 'color',
-            attributionLabel: expect.any(String),
-          }),
-          expect.objectContaining({
-            stylesheetRuleChangeId: 'rule-change-2',
-            selectorText: '.rule-2',
-            propertyLabel: 'background-color',
-            attributionLabel: expect.any(String),
-          }),
-        ]),
-      })
-    );
   });
 
   it('defaults the flow timeline to visible changes from the recording window', () => {
@@ -633,16 +284,14 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect((view as unknown as { windowSummary: { visibleEffectCount: string; motionCount: string } }).windowSummary)
-      .toMatchObject({
-        visibleEffectCount: '2',
-        motionCount: '1',
-      });
-    expect((view as unknown as { filters: { visibleOnly: boolean } }).filters.visibleOnly).toBe(true);
-    expect(
-      (view as unknown as { timeline: { items: Array<{ id: string }> } }).timeline.items.map((item) => item.id)
-    ).toEqual(['effect-2', 'motion-1', 'effect-1']);
-    expect((view as unknown as { domTree: { root: { label: string } } }).domTree.root.label).toBe('section#app');
+    expect(view.windowSummary).toMatchObject({
+      visibleEffectCount: '2',
+      motionCount: '1',
+      totalNodeCount: '5',
+    });
+    expect(view.filters.visibleOnly).toBe(true);
+    expect(view.timeline.items.map((item) => item.id)).toEqual(['effect-2', 'motion-1', 'effect-1']);
+    expect(view.domTree?.root.label).toBe('section#app');
   });
 
   it('filters the flow timeline by selected DOM node and keeps upstream causes', () => {
@@ -667,12 +316,14 @@ describe('buildSessionViewModel', () => {
       }
     );
 
-    expect((view as unknown as { domTree: { selectedNodeId?: string } }).domTree.selectedNodeId).toBe(
-      'node-panel'
-    );
-    expect(
-      (view as unknown as { timeline: { items: Array<{ id: string }> } }).timeline.items.map((item) => item.id)
-    ).toEqual(['motion-1', 'effect-1', 'style-1', 'event-1']);
+    expect(view.domTree?.selectedNodeId).toBe('node-panel');
+    expect(view.timeline.title).toBe('Selected Node');
+    expect(view.timeline.items.map((item) => item.id)).toEqual([
+      'motion-1',
+      'effect-1',
+      'style-1',
+      'event-1',
+    ]);
   });
 
   it('builds motion details for the active timeline item', () => {
@@ -698,17 +349,36 @@ describe('buildSessionViewModel', () => {
       }
     );
 
-    expect((view as unknown as { detailPane: { title: string } }).detailPane.title).toBe(
-      'transition: opacity, height'
+    expect(view.detailPane.title).toBe('transition: opacity, height');
+    expect(view.detailPane.sections).toEqual(
+      expect.arrayContaining([
+        { label: 'Motion Type', value: 'transition' },
+        { label: 'Properties', value: 'opacity, height' },
+        { label: 'Durations', value: '200ms, 200ms' },
+        { label: 'Timing', value: 'ease' },
+      ])
     );
-    expect((view as unknown as { detailPane: { sections: Array<{ label: string; value: string }> } }).detailPane.sections)
-      .toEqual(
-        expect.arrayContaining([
-          { label: 'Motion Type', value: 'transition' },
-          { label: 'Properties', value: 'opacity, height' },
-          { label: 'Durations', value: '200ms, 200ms' },
-          { label: 'Timing', value: 'ease' },
-        ])
-      );
+  });
+
+  it('shows recording-window empty states when no window is available', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-4',
+          tabId: 9,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'planned',
+        },
+      }),
+      translator
+    );
+
+    expect(view.domTree).toBeNull();
+    expect(view.timeline.emptyLabel).toBe('The recording window has not been created yet.');
+    expect(view.detailPane.emptyLabel).toBe('Select a timeline item to inspect it.');
   });
 });

@@ -240,18 +240,6 @@ export function createSessionStore({
     return records.every((record) => record.sessionId === sessionId);
   }
 
-  async function appendCompatibilityNodes(
-    session: SessionRecord,
-    nodes: FlowNode[],
-    edges: FlowEdge[] = []
-  ): Promise<void> {
-    if (!session.recordingWindowId || nodes.length === 0) {
-      return;
-    }
-
-    await recordingWindowStore.appendNodes(session.recordingWindowId, nodes, edges);
-  }
-
   async function getCurrentSession(): Promise<SessionRecord | null> {
     return (await adapter.get<SessionRecord>(CURRENT_SESSION_KEY)) ?? null;
   }
@@ -393,15 +381,6 @@ export function createSessionStore({
           await setCurrentSession(activeSession);
         }
 
-        await appendCompatibilityNodes(
-          activeSession,
-          observedRoots.map((root) => ({
-            id: root.rootId,
-            kind: 'effect',
-            timestamp: now(),
-            targetNodeId: root.rootNodeId,
-          }))
-        );
         await adapter.set(key, next);
         // Store derived metrics so UI reads stay cheap.
         await setRecorderSummary({
@@ -428,15 +407,6 @@ export function createSessionStore({
         const next = existing.concat(rootEvents);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          rootEvents.map((event) => ({
-            id: event.eventId,
-            kind: 'event',
-            timestamp: event.timestamp,
-            targetNodeId: event.targetNodeId,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -462,14 +432,6 @@ export function createSessionStore({
         const next = existing.concat(contexts);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          contexts.map((context) => ({
-            id: context.contextId,
-            kind: 'task',
-            timestamp: context.startedAt,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -496,15 +458,6 @@ export function createSessionStore({
         const next = existing.concat(mutations);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          mutations.map((mutation) => ({
-            id: mutation.mutationId,
-            kind: 'dom-change',
-            timestamp: mutation.timestamp,
-            targetNodeId: mutation.targetNodeId,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -530,15 +483,6 @@ export function createSessionStore({
         const next = existing.concat(styleChanges);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          styleChanges.map((styleChange) => ({
-            id: styleChange.styleChangeId,
-            kind: 'style-change',
-            timestamp: styleChange.timestamp,
-            targetNodeId: styleChange.targetNodeId,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -566,14 +510,6 @@ export function createSessionStore({
         const next = existing.concat(stylesheetRuleChanges);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          stylesheetRuleChanges.map((change) => ({
-            id: change.stylesheetRuleChangeId,
-            kind: 'style-change',
-            timestamp: change.timestamp,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -599,15 +535,6 @@ export function createSessionStore({
         const next = existing.concat(diffs);
         const summary = await getRecorderSummary();
 
-        await appendCompatibilityNodes(
-          currentSession,
-          diffs.map((diff) => ({
-            id: diff.computedStyleDiffId,
-            kind: 'effect',
-            timestamp: diff.timestamp,
-            targetNodeId: diff.targetNodeId,
-          }))
-        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,

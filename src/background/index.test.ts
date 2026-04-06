@@ -28,6 +28,7 @@ const sessionStore = {
   beginSelection: vi.fn(),
   setSelectedRoot: vi.fn(),
   markRecorderBootstrapped: vi.fn(),
+  appendWindowNodes: vi.fn(),
   appendObservedRoots: vi.fn(),
   appendRootEvents: vi.fn(),
   appendExecutionContexts: vi.fn(),
@@ -78,6 +79,7 @@ function createRecordingSession(overrides: Partial<SessionRecord> = {}): Session
     status: 'recording',
     startedAt: 100,
     activationToken: 'token-1',
+    recordingWindowId: 'window-1',
     instrumentationHealth: 'planned',
     ...overrides,
   };
@@ -116,6 +118,11 @@ async function dispatchMessage(type: string, payload?: unknown): Promise<unknown
     {} as chrome.runtime.MessageSender,
     vi.fn()
   );
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
 }
 
 describe('background message handling', () => {
@@ -206,6 +213,90 @@ describe('background message handling', () => {
     expect(sessionStore.appendRootEvents).toHaveBeenCalledWith(rootEventRecords);
     expect(sessionStore.appendExecutionContexts).toHaveBeenCalledWith(executionContextRecords);
     expect(response).toEqual({ success: true });
+  });
+
+  it('persists recorder window updates for the active activation token', async () => {
+    const payload = {
+      activationToken: 'token-1',
+      nodes: [
+        {
+          id: 'event-1',
+          kind: 'event',
+          timestamp: 101,
+          targetNodeId: 'node-1',
+        },
+      ],
+      edges: [
+        {
+          sourceId: 'event-1',
+          targetId: 'task-1',
+          kind: 'causal',
+        },
+      ],
+    };
+
+    const response = await dispatchMessage('RECORDER_WINDOW_UPDATE', payload);
+    await flushMicrotasks();
+
+    expect(sessionStore.appendWindowNodes).toHaveBeenCalledWith('window-1', payload.nodes, payload.edges);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    expect(response).toEqual({ success: true });
+  });
+
+  it('does not broadcast recorder window updates when the activation token is stale', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ activationToken: 'token-current' }));
+
+    const response = await dispatchMessage('RECORDER_WINDOW_UPDATE', {
+      activationToken: 'token-stale',
+      nodes: [
+        {
+          id: 'event-1',
+          kind: 'event',
+          timestamp: 101,
+          targetNodeId: 'node-1',
+        },
+      ],
+      edges: [],
+    });
+    await flushMicrotasks();
+
+    expect(sessionStore.appendWindowNodes).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    expect(response).toEqual({ success: true });
+  });
+
+  it('coalesces recorder window broadcasts within the same microtask turn', async () => {
+    const payload = {
+      activationToken: 'token-1',
+      nodes: [
+        {
+          id: 'event-1',
+          kind: 'event',
+          timestamp: 101,
+          targetNodeId: 'node-1',
+        },
+      ],
+      edges: [],
+    };
+
+    const firstResponse = dispatchMessage('RECORDER_WINDOW_UPDATE', payload);
+    const secondResponse = dispatchMessage('RECORDER_WINDOW_UPDATE', {
+      ...payload,
+      nodes: [
+        {
+          id: 'event-2',
+          kind: 'task',
+          timestamp: 102,
+          label: 'setTimeout',
+        },
+      ],
+    });
+
+    await Promise.all([firstResponse, secondResponse]);
+    await flushMicrotasks();
+
+    expect(sessionStore.appendWindowNodes).toHaveBeenCalledTimes(2);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('ignores recorder root events from a stale activation token', async () => {

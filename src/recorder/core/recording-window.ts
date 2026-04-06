@@ -36,6 +36,7 @@ import {
   FLOW_GRAPH_RUNTIME_SOURCE,
   type FlowGraphSnapshot,
 } from './flow-graph';
+import type { FlowEdge, FlowNode } from '@/shared/types';
 import {
   getEvidenceVisibilityScore,
   synthesizeVisibleEffect,
@@ -141,8 +142,10 @@ interface RecorderFlowRuntime
 }
 
 function createRecorderFlowRuntime({
+  emitWindowUpdate,
   getNodeById,
 }: {
+  emitWindowUpdate: (activationToken: string, nodes: FlowNode[], edges: FlowEdge[]) => void;
   getNodeById: (nodeId: string) => Node | null;
 }): RecorderFlowRuntime {
   let activeActivationToken: string | null = null;
@@ -297,9 +300,22 @@ function createRecorderFlowRuntime({
     computedNodeIdsByBatchId.delete(batchId);
 
     if (effectNode) {
-      flowGraph.appendNode(effectNode);
+      appendFlowNode(activeActivationToken, effectNode);
       latestEffectNodeIdByTarget.set(evidence.targetNodeId, effectNode.id);
     }
+  };
+
+  const appendFlowNode = (activationToken: string, node: Parameters<typeof flowGraph.appendNode>[0]): void => {
+    flowGraph.appendNode(node);
+    emitWindowUpdate(
+      activationToken,
+      [node],
+      node.causeIds.map((causeId) => ({
+        sourceId: causeId,
+        targetId: node.id,
+        kind: 'causal' as const,
+      }))
+    );
   };
 
   return {
@@ -310,7 +326,7 @@ function createRecorderFlowRuntime({
       eventNodeIds.add(evidence.eventId);
       eventContextToNodeId.set(evidence.contextId, evidence.eventId);
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: evidence.eventId,
         kind: 'event',
         timestamp: evidence.timestamp,
@@ -333,7 +349,7 @@ function createRecorderFlowRuntime({
       });
 
       taskContextToNodeId.set(evidence.contextId, evidence.contextId);
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: evidence.contextId,
         kind: 'task',
         timestamp: evidence.timestamp,
@@ -355,7 +371,7 @@ function createRecorderFlowRuntime({
         rootEventId: evidence.rootEventId,
       });
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: `dom-change-${domChangeIndex}`,
         kind: 'dom-change',
         timestamp: evidence.timestamp,
@@ -380,7 +396,7 @@ function createRecorderFlowRuntime({
       });
 
       const nodeId = `style-change-${styleChangeIndex}`;
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: nodeId,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -407,7 +423,7 @@ function createRecorderFlowRuntime({
         rootEventId: evidence.rootEventId,
       });
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: `style-change-${styleChangeIndex}`,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -440,7 +456,7 @@ function createRecorderFlowRuntime({
           });
       const nodeId = `style-change-${styleChangeIndex}`;
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: nodeId,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -492,7 +508,7 @@ function createRecorderFlowRuntime({
       });
 
       if (effectNode) {
-        flowGraph.appendNode(effectNode);
+        appendFlowNode(activeActivationToken, effectNode);
         latestEffectNodeIdByTarget.set(evidence.targetNodeId, effectNode.id);
       }
     },
@@ -511,7 +527,7 @@ function createRecorderFlowRuntime({
         latestEffectNodeIdByTarget.get(evidence.targetNodeId) ??
         latestStyleNodeIdByTarget.get(evidence.targetNodeId);
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: `motion-${motionIndex}`,
         kind: 'motion',
         timestamp: evidence.timestamp,
@@ -553,7 +569,7 @@ function createRecorderFlowRuntime({
   };
 }
 const RECORDER_FLOW_RUNTIME_SOURCE = `
-function createRecorderFlowRuntime({ getNodeById }) {
+function createRecorderFlowRuntime({ emitWindowUpdate, getNodeById }) {
   let activeActivationToken = null;
   let domChangeIndex = 0;
   let styleChangeIndex = 0;
@@ -688,9 +704,22 @@ function createRecorderFlowRuntime({ getNodeById }) {
     computedNodeIdsByBatchId.delete(batchId);
 
     if (effectNode) {
-      flowGraph.appendNode(effectNode);
+      appendFlowNode(activeActivationToken, effectNode);
       latestEffectNodeIdByTarget.set(evidence.targetNodeId, effectNode.id);
     }
+  };
+
+  const appendFlowNode = (activationToken, node) => {
+    flowGraph.appendNode(node);
+    emitWindowUpdate(
+      activationToken,
+      [node],
+      node.causeIds.map((causeId) => ({
+        sourceId: causeId,
+        targetId: node.id,
+        kind: 'causal',
+      }))
+    );
   };
 
   return {
@@ -701,7 +730,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
       eventNodeIds.add(evidence.eventId);
       eventContextToNodeId.set(evidence.contextId, evidence.eventId);
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: evidence.eventId,
         kind: 'event',
         timestamp: evidence.timestamp,
@@ -724,7 +753,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
       });
 
       taskContextToNodeId.set(evidence.contextId, evidence.contextId);
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: evidence.contextId,
         kind: 'task',
         timestamp: evidence.timestamp,
@@ -746,7 +775,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
         rootEventId: evidence.rootEventId,
       });
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: \`dom-change-\${domChangeIndex}\`,
         kind: 'dom-change',
         timestamp: evidence.timestamp,
@@ -771,7 +800,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
       });
 
       const nodeId = \`style-change-\${styleChangeIndex}\`;
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: nodeId,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -798,7 +827,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
         rootEventId: evidence.rootEventId,
       });
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: \`style-change-\${styleChangeIndex}\`,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -827,7 +856,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
           });
       const nodeId = \`style-change-\${styleChangeIndex}\`;
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: nodeId,
         kind: 'style-change',
         timestamp: evidence.timestamp,
@@ -878,7 +907,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
       });
 
       if (effectNode) {
-        flowGraph.appendNode(effectNode);
+        appendFlowNode(activeActivationToken, effectNode);
         latestEffectNodeIdByTarget.set(evidence.targetNodeId, effectNode.id);
       }
     },
@@ -897,7 +926,7 @@ function createRecorderFlowRuntime({ getNodeById }) {
         latestEffectNodeIdByTarget.get(evidence.targetNodeId) ??
         latestStyleNodeIdByTarget.get(evidence.targetNodeId);
 
-      flowGraph.appendNode({
+      appendFlowNode(activationToken, {
         id: \`motion-\${motionIndex}\`,
         kind: 'motion',
         timestamp: evidence.timestamp,
@@ -1008,8 +1037,10 @@ function installRecordingWindowRuntime(
     return;
   }
 
+  const emitter = dependencies.createEmitter(targetWindow, mainWorldMessageSource);
   const nodeRegistry = dependencies.createNodeRegistry();
   const flowRuntime = createRecorderFlowRuntime({
+    emitWindowUpdate: emitter.emitWindowUpdate,
     getNodeById: nodeRegistry.getNode,
   });
   recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__ = {
@@ -1018,7 +1049,6 @@ function installRecordingWindowRuntime(
     getFlowSnapshot: () => flowRuntime.snapshot(),
   };
 
-  const emitter = dependencies.createEmitter(targetWindow, mainWorldMessageSource);
   const observedScope = dependencies.createObservedScope(nodeRegistry);
   const runtimeContextTracker = dependencies.createRuntimeContextTracker({
     emitContexts: emitter.emitContexts,

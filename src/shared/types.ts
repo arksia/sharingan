@@ -1,4 +1,4 @@
-import type { RecordingWindow } from './flow-types';
+import type { FlowEdge, FlowNode, RecordingWindow } from './flow-types';
 
 export type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
 export { createEmptyRecordingWindow } from './flow-types';
@@ -81,6 +81,12 @@ export interface RecorderRootEventsPayload {
 export interface RecorderContextsPayload {
   activationToken: string;
   contexts: ExecutionContextDraft[];
+}
+
+export interface RecorderWindowUpdatePayload {
+  activationToken: string;
+  nodes: FlowNode[];
+  edges: FlowEdge[];
 }
 
 export interface StylesheetRuleChangeDraft {
@@ -332,6 +338,7 @@ export type MessageType =
   | 'ACTIVATE_ROOT_CAPTURE'
   | 'RECORDER_READY'
   | 'RECORDER_OBSERVED_ROOTS'
+  | 'RECORDER_WINDOW_UPDATE'
   | 'RECORDER_ROOT_EVENTS'
   | 'RECORDER_CONTEXTS'
   | 'RECORDER_MUTATIONS'

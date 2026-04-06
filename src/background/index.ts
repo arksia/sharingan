@@ -1,4 +1,5 @@
 import { onMessage, sendToTab } from '@/shared/messaging';
+import { persistRecordingWindowUpdate } from './recording-window';
 import {
   createComputedStyleDiffRecords,
   createExecutionContextRecords,
@@ -22,6 +23,7 @@ import type {
   RecorderRootEventsPayload,
   RecorderStyleChangesPayload,
   RecorderStylesheetRuleChangesPayload,
+  RecorderWindowUpdatePayload,
   RootCaptureActivationPayload,
   RootSelectionPayload,
   SessionRecord,
@@ -43,6 +45,20 @@ async function broadcastStatus(): Promise<void> {
     })
     .catch(() => {
       // Popup or panel may not be open.
+    });
+}
+
+let pendingWindowBroadcast: Promise<void> | null = null;
+
+function scheduleWindowBroadcast(): void {
+  if (pendingWindowBroadcast) {
+    return;
+  }
+
+  pendingWindowBroadcast = Promise.resolve()
+    .then(() => broadcastStatus())
+    .finally(() => {
+      pendingWindowBroadcast = null;
     });
 }
 
@@ -168,6 +184,24 @@ onMessage(async (message) => {
         createObservedRootRecords(session.sessionId, payload.observedRoots)
       );
       await broadcastStatus();
+
+      return {
+        success: true,
+      } satisfies CommandResponse;
+    }
+
+    case 'RECORDER_WINDOW_UPDATE': {
+      const payload = message.payload as RecorderWindowUpdatePayload;
+      const session = await sessionStore.getCurrent();
+
+      const handled = await persistRecordingWindowUpdate({
+        payload,
+        session,
+        sessionStore,
+      });
+      if (handled) {
+        scheduleWindowBroadcast();
+      }
 
       return {
         success: true,

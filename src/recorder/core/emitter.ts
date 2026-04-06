@@ -1,11 +1,14 @@
 import type {
   ComputedStyleDiffDraft,
   ExecutionContextDraft,
+  FlowEdge,
+  FlowNode,
   MutationDraft,
   ObservedRootDraft,
   RootEventDraft,
   StyleChangeDraft,
   StylesheetRuleChangeDraft,
+  RecorderWindowUpdatePayload,
 } from '@/shared/types';
 
 export interface RecorderEmitter {
@@ -20,6 +23,7 @@ export interface RecorderEmitter {
   emitMutations(activationToken: string, mutations: MutationDraft[]): void;
   emitStyleChanges(activationToken: string, styleChanges: StyleChangeDraft[]): void;
   emitComputedStyleDiffs(activationToken: string, diffs: ComputedStyleDiffDraft[]): void;
+  emitWindowUpdate(activationToken: string, nodes: FlowNode[], edges: FlowEdge[]): void;
   emitStylesheetRuleChanges(
     activationToken: string,
     stylesheetRuleChanges: StylesheetRuleChangeDraft[]
@@ -104,6 +108,18 @@ export function createRecorderEmitter(targetWindow: Window, source: string): Rec
         activationToken,
         diffs,
       });
+    },
+
+    emitWindowUpdate(activationToken, nodes, edges): void {
+      if (nodes.length === 0 && edges.length === 0) {
+        return;
+      }
+
+      post('RECORDER_WINDOW_UPDATE', {
+        activationToken,
+        nodes,
+        edges,
+      } satisfies RecorderWindowUpdatePayload);
     },
 
     emitStylesheetRuleChanges(activationToken, stylesheetRuleChanges): void {

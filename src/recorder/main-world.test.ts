@@ -1805,6 +1805,114 @@ describe('installMainWorldRecorder', () => {
     ]);
   });
 
+  it('emits recorder window updates when flow nodes are appended', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-window-update' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+
+    const windowUpdateMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_WINDOW_UPDATE');
+
+    expect(windowUpdateMessages.length).toBeGreaterThan(0);
+    expect((windowUpdateMessages[0] as {
+      payload?: { nodes?: Array<{ kind?: string }> };
+    }).payload?.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'event',
+        }),
+      ])
+    );
+  });
+
+  it('emits recorder window updates for synthesized effect nodes', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(0, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    panel.className = 'panel';
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    button.addEventListener('click', () => {
+      panel.classList.add('is-open');
+    });
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-effect-window-update' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const effectWindowUpdate = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_WINDOW_UPDATE')
+      .find((message) =>
+        ((message as {
+          payload?: { nodes?: Array<{ kind?: string }> };
+        }).payload?.nodes ?? []).some((node) => node.kind === 'effect')
+      );
+
+    expect(effectWindowUpdate).toBeDefined();
+  });
+
   it('links timeout task nodes back to the originating event node', async () => {
     const testWindow = createTestWindow() as Window & {
       setTimeout: Window['setTimeout'];
