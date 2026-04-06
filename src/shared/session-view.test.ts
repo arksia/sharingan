@@ -29,6 +29,132 @@ function createSnapshot(
   };
 }
 
+function createRecordingWindow() {
+  return {
+    windowId: 'window-1',
+    sessionId: 'session-1',
+    startedAt: Date.UTC(2024, 0, 1, 10, 4, 0, 0),
+    scope: {
+      rootNodeId: 'node-root',
+      rootLabel: 'section#app',
+      selectorPreview: 'body > section#app',
+    },
+    domTree: {
+      nodeId: 'node-root',
+      label: 'section#app',
+      markers: ['selected-root'],
+      children: [
+        {
+          nodeId: 'node-button',
+          label: 'button#save',
+          markers: [],
+          children: [],
+        },
+        {
+          nodeId: 'node-panel',
+          label: 'div.panel',
+          markers: ['changed'],
+          children: [],
+        },
+        {
+          nodeId: 'node-banner',
+          label: 'div.banner',
+          markers: ['changed'],
+          children: [],
+        },
+      ],
+    },
+    nodes: [
+      {
+        id: 'event-1',
+        kind: 'event',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 0),
+        targetNodeId: 'node-button',
+        causeIds: [],
+        attribution: 'direct',
+        visibilityScore: 0,
+        summary: 'click button#save',
+        evidence: [],
+      },
+      {
+        id: 'style-1',
+        kind: 'style-change',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 120),
+        targetNodeId: 'node-panel',
+        causeIds: ['event-1'],
+        attribution: 'direct',
+        visibilityScore: 1,
+        summary: 'opacity: 0 -> 1',
+        evidence: [],
+      },
+      {
+        id: 'effect-1',
+        kind: 'effect',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 180),
+        targetNodeId: 'node-panel',
+        causeIds: ['style-1'],
+        attribution: 'direct',
+        visibilityScore: 3,
+        summary: 'panel became visible',
+        evidence: [],
+      },
+      {
+        id: 'motion-1',
+        kind: 'motion',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 240),
+        targetNodeId: 'node-panel',
+        causeIds: ['effect-1'],
+        attribution: 'direct',
+        visibilityScore: 3,
+        summary: 'transition: opacity, height',
+        evidence: [
+          {
+            kind: 'motion',
+            motionType: 'transition',
+            properties: ['opacity', 'height'],
+            durations: ['200ms', '200ms'],
+            delays: ['0s', '0s'],
+            timingFunctions: ['ease'],
+          },
+        ],
+      },
+      {
+        id: 'effect-2',
+        kind: 'effect',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 2, 0),
+        targetNodeId: 'node-banner',
+        causeIds: ['event-1'],
+        attribution: 'inferred',
+        visibilityScore: 2,
+        summary: 'banner text changed',
+        evidence: [],
+      },
+    ],
+    edges: [
+      {
+        sourceId: 'event-1',
+        targetId: 'style-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'style-1',
+        targetId: 'effect-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'effect-1',
+        targetId: 'motion-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'event-1',
+        targetId: 'effect-2',
+        kind: 'causal',
+      },
+    ],
+  } as NonNullable<SessionStatusSnapshot['recordingWindow']>;
+}
+
 describe('buildSessionViewModel', () => {
   it('describes waiting, recording, and captured states for the UI', () => {
     const translator = createTranslator('en');
@@ -486,5 +612,103 @@ describe('buildSessionViewModel', () => {
         ]),
       })
     );
+  });
+
+  it('defaults the flow timeline to visible changes from the recording window', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-1',
+          tabId: 6,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createRecordingWindow(),
+      }),
+      translator
+    );
+
+    expect((view as unknown as { windowSummary: { visibleEffectCount: string; motionCount: string } }).windowSummary)
+      .toMatchObject({
+        visibleEffectCount: '2',
+        motionCount: '1',
+      });
+    expect((view as unknown as { filters: { visibleOnly: boolean } }).filters.visibleOnly).toBe(true);
+    expect(
+      (view as unknown as { timeline: { items: Array<{ id: string }> } }).timeline.items.map((item) => item.id)
+    ).toEqual(['effect-2', 'motion-1', 'effect-1']);
+    expect((view as unknown as { domTree: { root: { label: string } } }).domTree.root.label).toBe('section#app');
+  });
+
+  it('filters the flow timeline by selected DOM node and keeps upstream causes', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-2',
+          tabId: 7,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createRecordingWindow(),
+      }),
+      translator,
+      {
+        selectedNodeId: 'node-panel',
+      }
+    );
+
+    expect((view as unknown as { domTree: { selectedNodeId?: string } }).domTree.selectedNodeId).toBe(
+      'node-panel'
+    );
+    expect(
+      (view as unknown as { timeline: { items: Array<{ id: string }> } }).timeline.items.map((item) => item.id)
+    ).toEqual(['motion-1', 'effect-1', 'style-1', 'event-1']);
+  });
+
+  it('builds motion details for the active timeline item', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-3',
+          tabId: 8,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createRecordingWindow(),
+      }),
+      translator,
+      {
+        selectedNodeId: 'node-panel',
+        selectedFlowNodeId: 'motion-1',
+      }
+    );
+
+    expect((view as unknown as { detailPane: { title: string } }).detailPane.title).toBe(
+      'transition: opacity, height'
+    );
+    expect((view as unknown as { detailPane: { sections: Array<{ label: string; value: string }> } }).detailPane.sections)
+      .toEqual(
+        expect.arrayContaining([
+          { label: 'Motion Type', value: 'transition' },
+          { label: 'Properties', value: 'opacity, height' },
+          { label: 'Durations', value: '200ms, 200ms' },
+          { label: 'Timing', value: 'ease' },
+        ])
+      );
   });
 });

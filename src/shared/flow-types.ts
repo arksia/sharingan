@@ -3,6 +3,11 @@ export interface FlowNode {
   kind: 'event' | 'task' | 'dom-change' | 'style-change' | 'motion' | 'effect';
   timestamp: number;
   targetNodeId?: string;
+  causeIds?: string[];
+  attribution?: 'direct' | 'inferred' | 'unresolved';
+  visibilityScore?: number;
+  summary?: string;
+  evidence?: unknown[];
 }
 
 export interface FlowEdge {

@@ -55,6 +55,7 @@ export default function App() {
 
   const session = snapshot.session;
   const view = buildSessionViewModel(snapshot, translator);
+  const recentChanges = view.timeline.items.slice(0, 3);
 
   async function handleStart(): Promise<void> {
     setBusy(true);
@@ -100,9 +101,7 @@ export default function App() {
           <h1>{translator.t('popup.title')}</h1>
           <p className="popup-subtitle">{view.stageDescription}</p>
         </div>
-        <span className={`popup-status popup-status-${view.stageTone}`}>
-          {view.stageLabel}
-        </span>
+        <span className={`popup-status popup-status-${view.stageTone}`}>{view.stageLabel}</span>
       </header>
 
       <section className="popup-summary-band">
@@ -117,12 +116,14 @@ export default function App() {
       </section>
 
       <section className="popup-metric-grid">
-        {view.metrics.map((metric) => (
-          <article key={metric.label} className="popup-metric-card">
-            <span>{metric.label}</span>
-            <strong>{metric.value}</strong>
-          </article>
-        ))}
+        <article className="popup-metric-card">
+          <span>{translator.t('sessionView.window.visibleEffects')}</span>
+          <strong>{view.windowSummary.visibleEffectCount}</strong>
+        </article>
+        <article className="popup-metric-card">
+          <span>{translator.t('sessionView.window.motions')}</span>
+          <strong>{view.windowSummary.motionCount}</strong>
+        </article>
       </section>
 
       <section className="popup-card">
@@ -138,22 +139,7 @@ export default function App() {
       </section>
 
       <section className="popup-card">
-        <h2>{translator.t('popup.card.capturePipeline')}</h2>
-        <div className="popup-step-list">
-          {view.pipeline.map((step) => (
-            <div key={step.label} className={`popup-step popup-step-${step.status}`}>
-              <div className="popup-step-marker" />
-              <div>
-                <strong>{step.label}</strong>
-                <p>{step.detail}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="popup-card">
-        <h2>{translator.t('popup.card.sessionContext')}</h2>
+        <h2>{view.windowSummary.title}</h2>
         <div className="popup-context-grid">
           <div>
             <span>{translator.t('popup.session.status')}</span>
@@ -164,6 +150,27 @@ export default function App() {
             <strong>{view.phaseLabel}</strong>
           </div>
         </div>
+      </section>
+
+      <section className="popup-card">
+        <h2>{view.timeline.title}</h2>
+        {recentChanges.length > 0 ? (
+          <div className="popup-step-list">
+            {recentChanges.map((item) => (
+              <div key={item.id} className="popup-step popup-step-done">
+                <div className="popup-step-marker" />
+                <div>
+                  <strong>{item.summary}</strong>
+                  <p>
+                    {item.kindLabel} · {item.timestampLabel}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p>{view.timeline.emptyLabel}</p>
+        )}
       </section>
 
       {error ? <div className="popup-error">{error}</div> : null}
