@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
 import type { SessionStatusSnapshot } from '@/shared/types';
 
 const { sendToBackgroundMock, onMessageMock } = vi.hoisted(() => ({
@@ -29,7 +30,7 @@ function createSnapshot(): SessionStatusSnapshot {
       recordingWindowId: 'window-1',
       instrumentationHealth: 'partial',
     },
-    phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
+    phaseLabel: RECORDER_WORKSPACE_PHASE,
     recorder: {
       bootstrapped: true,
       observedRootCount: 1,

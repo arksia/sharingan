@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
+import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
 import { buildSessionViewModel, type SessionFilterViewModel } from '@/shared/session-view';
 import type { SessionStatusSnapshot } from '@/shared/types';
 import { DomTreePanel } from './components/dom-tree/DomTreePanel';
@@ -10,7 +11,7 @@ import { FlowTimelinePanel } from './components/flow-timeline/FlowTimelinePanel'
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
+  phaseLabel: RECORDER_WORKSPACE_PHASE,
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,

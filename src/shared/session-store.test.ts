@@ -103,6 +103,77 @@ describe('createSessionStore', () => {
     expect(stoppedSnapshot.recorder.observedRootCount).toBe(2);
   });
 
+  it('clears expired selection-only sessions from the current snapshot', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 100;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(12);
+    now += 15_001;
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.session).toBeNull();
+    expect(snapshot.recorder.bootstrapped).toBe(false);
+    expect(snapshot.recorder.observedRootCount).toBe(0);
+  });
+
+  it('clears expired awaiting-recorder sessions from the current snapshot', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 200;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(13);
+    await store.setSelectedRoot({
+      label: 'section#stale-root',
+      selectorPreview: 'body > section#stale-root',
+      activationToken: 'token-stale',
+    });
+    now += 15_001;
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.session).toBeNull();
+    expect(snapshot.recorder.bootstrapped).toBe(false);
+    expect(snapshot.recordingWindow).toBeNull();
+  });
+
+  it('keeps bootstrapped recording sessions available after the transient timeout', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 300;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(14);
+    await store.setSelectedRoot({
+      label: 'section#stable-root',
+      selectorPreview: 'body > section#stable-root',
+      activationToken: 'token-stable',
+    });
+    await store.markRecorderBootstrapped();
+    now += 15_001;
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.session?.sessionId).toBe(session.sessionId);
+    expect(snapshot.session?.status).toBe('recording');
+    expect(snapshot.recorder.bootstrapped).toBe(true);
+  });
+
   it('tracks root event and execution context metrics in the recorder summary', async () => {
     const adapter = new MemoryAdapter();
     let now = 200;

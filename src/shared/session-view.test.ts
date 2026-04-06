@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n';
+import { RECORDER_WORKSPACE_PHASE } from './session-phase';
 import { buildSessionViewModel } from './session-view';
 import type { SessionStatusSnapshot } from './types';
 
@@ -8,7 +9,7 @@ function createSnapshot(
 ): SessionStatusSnapshot {
   return {
     session: null,
-    phaseLabel: 'Milestone 3 async context propagation',
+    phaseLabel: RECORDER_WORKSPACE_PHASE,
     recorder: {
       bootstrapped: false,
       observedRootCount: 0,
@@ -155,6 +156,61 @@ function createRecordingWindow() {
   } as NonNullable<SessionStatusSnapshot['recordingWindow']>;
 }
 
+function createEventOnlyRecordingWindow() {
+  const recordingWindow = createRecordingWindow();
+
+  return {
+    ...recordingWindow,
+    nodes: [
+      {
+        id: 'event-1',
+        kind: 'event',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 0),
+        targetNodeId: 'node-button',
+        causeIds: [],
+        attribution: 'direct',
+        visibilityScore: 0,
+        summary: 'click button#save',
+        evidence: [],
+      },
+      {
+        id: 'task-1',
+        kind: 'task',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 80),
+        targetNodeId: 'node-button',
+        causeIds: ['event-1'],
+        attribution: 'direct',
+        visibilityScore: 0,
+        summary: 'promise: then',
+        evidence: [],
+      },
+      {
+        id: 'dom-change-1',
+        kind: 'dom-change',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 160),
+        targetNodeId: 'node-panel',
+        causeIds: ['task-1'],
+        attribution: 'direct',
+        visibilityScore: 1,
+        summary: 'dom-change: childList',
+        evidence: [],
+      },
+    ],
+    edges: [
+      {
+        sourceId: 'event-1',
+        targetId: 'task-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'task-1',
+        targetId: 'dom-change-1',
+        kind: 'causal',
+      },
+    ],
+  } as NonNullable<SessionStatusSnapshot['recordingWindow']>;
+}
+
 describe('buildSessionViewModel', () => {
   it('describes waiting, recording, and captured states for the UI', () => {
     const translator = createTranslator('en');
@@ -223,7 +279,7 @@ describe('buildSessionViewModel', () => {
     );
 
     expect(captured.stageLabel).toBe('Capturing Timeline');
-    expect(captured.phaseLabel).toBe('Milestone 3 async context propagation');
+    expect(captured.phaseLabel).toBe('Recorder workspace');
     expect(captured.sessionStatusLabel).toBe('Recording');
     expect(captured.scopeLabel).toBe('1 target + 2 shadow roots');
     expect(captured.recorderLabel).toBe('Main World connected');
@@ -259,7 +315,7 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect(localized.phaseLabel).toBe('里程碑 3 异步上下文传播');
+    expect(localized.phaseLabel).toBe('录制工作区');
     expect(localized.stageLabel).toBe('正在采集时间线');
     expect(localized.sessionStatusLabel).toBe('记录中');
     expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
@@ -292,6 +348,34 @@ describe('buildSessionViewModel', () => {
     expect(view.filters.visibleOnly).toBe(true);
     expect(view.timeline.items.map((item) => item.id)).toEqual(['effect-2', 'motion-1', 'effect-1']);
     expect(view.domTree?.root.label).toBe('section#app');
+  });
+
+  it('falls back to the full flow when no visible effects were detected', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-1b',
+          tabId: 16,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createEventOnlyRecordingWindow(),
+      }),
+      translator
+    );
+
+    expect(view.filters.visibleOnly).toBe(true);
+    expect(view.timeline.items.map((item) => item.id)).toEqual([
+      'dom-change-1',
+      'task-1',
+      'event-1',
+    ]);
+    expect(view.timeline.items.every((item) => item.emphasis === 'secondary')).toBe(true);
   });
 
   it('filters the flow timeline by selected DOM node and keeps upstream causes', () => {

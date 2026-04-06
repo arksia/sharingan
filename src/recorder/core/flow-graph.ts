@@ -92,4 +92,3 @@ export function createFlowGraph(): FlowGraph {
   };
 }
 
-export const FLOW_GRAPH_RUNTIME_SOURCE = createFlowGraph.toString();

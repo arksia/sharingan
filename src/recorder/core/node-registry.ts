@@ -208,10 +208,3 @@ export function createNodeRegistry(): NodeRegistry {
   };
 }
 
-export const NODE_REGISTRY_RUNTIME_SOURCE = [
-  countNodes.toString(),
-  collectOpenShadowRoots.toString(),
-  formatElementLabel.toString(),
-  formatNodeLabel.toString(),
-  createNodeRegistry.toString(),
-].join('\n');

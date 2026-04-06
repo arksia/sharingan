@@ -21,6 +21,13 @@ export default defineConfig({
       input: {
         devtools: resolve(__dirname, 'src/devtools/devtools.html'),
         panel: resolve(__dirname, 'src/devtools/panel.html'),
+        'main-world': resolve(__dirname, 'src/recorder/main-world-entry.ts'),
+      },
+      output: {
+        entryFileNames: (chunkInfo) =>
+          chunkInfo.name === 'main-world'
+            ? 'assets/main-world.js'
+            : 'assets/[name]-[hash].js',
       },
     },
   },

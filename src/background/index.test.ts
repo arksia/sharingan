@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
 import type {
   ExecutionContextRecord,
   MutationDraft,
@@ -68,8 +69,8 @@ vi.mock('@/shared/session-store', () => ({
   sessionStore,
 }));
 
-vi.mock('@/recorder/main-world', () => ({
-  installMainWorldRecorder: vi.fn(),
+vi.mock('./main-world-injection', () => ({
+  ensureMainWorldRecorder: vi.fn().mockResolvedValue(undefined),
 }));
 
 function createRecordingSession(overrides: Partial<SessionRecord> = {}): SessionRecord {
@@ -88,7 +89,7 @@ function createRecordingSession(overrides: Partial<SessionRecord> = {}): Session
 function createSnapshot(): SessionStatusSnapshot {
   return {
     session: null,
-    phaseLabel: 'Milestone 3 async context propagation',
+    phaseLabel: RECORDER_WORKSPACE_PHASE,
     recorder: {
       bootstrapped: false,
       observedRootCount: 0,
@@ -241,6 +242,31 @@ describe('background message handling', () => {
     expect(sessionStore.appendWindowNodes).toHaveBeenCalledWith('window-1', payload.nodes, payload.edges);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     expect(response).toEqual({ success: true });
+  });
+
+  it('fails target activation when the content bridge cannot activate the selected root', async () => {
+    sessionStore.setSelectedRoot.mockResolvedValue(
+      createRecordingSession({
+        targetRootLabel: 'section#app',
+        targetRootSelectorPreview: 'body > section#app',
+      })
+    );
+    sendToTabMock.mockResolvedValue({
+      success: false,
+      error: 'No activatable target root is available on this page.',
+    });
+
+    const response = await dispatchMessage('TARGET_SELECTED', {
+      label: 'section#app',
+      selectorPreview: 'body > section#app',
+      activationToken: 'token-1',
+    });
+
+    expect(sessionStore.stopCurrent).toHaveBeenCalledTimes(1);
+    expect(response).toEqual({
+      success: false,
+      error: 'No activatable target root is available on this page.',
+    });
   });
 
   it('does not broadcast recorder window updates when the activation token is stale', async () => {

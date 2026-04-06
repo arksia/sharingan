@@ -63,7 +63,3 @@ export function createComputedStyleProbe({
   };
 }
 
-export const COMPUTED_STYLE_PROBE_RUNTIME_SOURCE = [
-  toComputedStyleEvidence.toString(),
-  createComputedStyleProbe.toString(),
-].join('\n');

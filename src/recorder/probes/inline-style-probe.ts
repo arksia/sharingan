@@ -48,7 +48,3 @@ export function createInlineStyleProbe({
   };
 }
 
-export const INLINE_STYLE_PROBE_RUNTIME_SOURCE = [
-  toInlineStyleEvidence.toString(),
-  createInlineStyleProbe.toString(),
-].join('\n');

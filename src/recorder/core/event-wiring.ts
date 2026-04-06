@@ -93,4 +93,3 @@ export function createEventWiring({
   };
 }
 
-export const EVENT_WIRING_RUNTIME_SOURCE = createEventWiring.toString();

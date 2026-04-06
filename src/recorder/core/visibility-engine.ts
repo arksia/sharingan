@@ -166,11 +166,3 @@ export function synthesizeVisibleEffect(
   };
 }
 
-export const VISIBILITY_ENGINE_RUNTIME_SOURCE = [
-  `const VISIBLE_PROPERTY_SCORES = ${JSON.stringify(VISIBLE_PROPERTY_SCORES)};`,
-  parseNumericValue.toString(),
-  isShowingValue.toString(),
-  summarizeEffectKind.toString(),
-  getEvidenceVisibilityScore.toString(),
-  synthesizeVisibleEffect.toString(),
-].join('\n');

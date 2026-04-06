@@ -28,4 +28,3 @@ export function resolveAttribution(
   };
 }
 
-export const ATTRIBUTION_ENGINE_RUNTIME_SOURCE = resolveAttribution.toString();

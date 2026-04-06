@@ -863,4 +863,3 @@ export function createDomInstrumentation({
   };
 }
 
-export const DOM_INSTRUMENTATION_RUNTIME_SOURCE = createDomInstrumentation.toString();

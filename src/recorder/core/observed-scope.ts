@@ -88,4 +88,3 @@ export function createObservedScope(nodeRegistry: NodeRegistry): ObservedScope {
   };
 }
 
-export const OBSERVED_SCOPE_RUNTIME_SOURCE = createObservedScope.toString();

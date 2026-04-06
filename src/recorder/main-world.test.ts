@@ -3,17 +3,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAIN_WORLD_MESSAGE_SOURCE,
-  MAIN_WORLD_RECORDER_RUNTIME_SOURCE,
   ROOT_CAPTURE_ACTIVATE_EVENT,
   collectObservedRoots,
   installMainWorldRecorder,
-} from './main-world';
-
-const defaultMainWorldRuntimeInstaller = (
-  globalThis as typeof globalThis & {
-    __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: (targetWindow?: Window) => void;
-  }
-).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__;
+} from './main-world-runtime';
 
 describe('collectObservedRoots', () => {
   it('includes the selected root and only nested open shadow roots', () => {
@@ -89,95 +82,21 @@ function getFlowSnapshot(targetWindow: Window) {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  Object.assign(globalThis, {
-    __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: defaultMainWorldRuntimeInstaller,
-  });
   document.body.innerHTML = '';
 });
 
 describe('installMainWorldRecorder', () => {
-  it('stays a thin assembly entrypoint and delegates runtime work', () => {
-    const source = installMainWorldRecorder.toString();
-
-    expect(source).toContain('__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__');
-    expect(source).not.toContain('postMessage(');
-    expect(source).not.toContain('collectObservedRootsInPage');
-  });
-
-  it('delegates to the registered global runtime installer', () => {
+  it('installs the runtime directly on the target window', () => {
     const testWindow = createTestWindow();
-    const runtimeInstaller = vi.fn();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-direct-runtime');
+    testDocument.body.appendChild(selectedRoot);
 
-    Object.assign(globalThis, {
-      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: runtimeInstaller,
-    });
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
 
     installMainWorldRecorder(testWindow);
-
-    expect(runtimeInstaller).toHaveBeenCalledWith(testWindow);
-  });
-
-  it('prefers a supplied runtime source over a pre-existing page-global installer', () => {
-    const testWindow = createTestWindow();
-    const { document: testDocument } = testWindow;
-    const selectedRoot = testDocument.createElement('section');
-    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-source-wins');
-    testDocument.body.appendChild(selectedRoot);
-
-    const staleRuntimeInstaller = vi.fn();
-    Object.assign(globalThis, {
-      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: staleRuntimeInstaller,
-    });
-
-    const serializedInstallMainWorldRecorder = new Function(
-      `return (${installMainWorldRecorder.toString()});`
-    )() as typeof installMainWorldRecorder;
-    const postMessage = vi.spyOn(testWindow, 'postMessage');
-
-    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
-    postMessage.mockClear();
-
-    selectedRoot.dispatchEvent(
-      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
-        bubbles: true,
-        composed: true,
-      })
-    );
-
-    expect(staleRuntimeInstaller).not.toHaveBeenCalled();
-    expect(postMessage).toHaveBeenNthCalledWith(
-      1,
-      {
-        source: MAIN_WORLD_MESSAGE_SOURCE,
-        type: 'RECORDER_READY',
-        payload: { activationToken: 'activation-source-wins' },
-      },
-      '*'
-    );
-    expect(
-      (
-        globalThis as typeof globalThis & {
-          __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: unknown;
-        }
-      ).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__
-    ).not.toBe(staleRuntimeInstaller);
-  });
-
-  it('still activates after function serialization and reads the activation token from the target attribute', () => {
-    const testWindow = createTestWindow();
-    const { document: testDocument } = testWindow;
-    const selectedRoot = testDocument.createElement('section');
-    selectedRoot.id = 'selected-root';
-    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-serialized');
-    testDocument.body.appendChild(selectedRoot);
-
-    const serializedInstallMainWorldRecorder = new Function(
-      `return (${installMainWorldRecorder.toString()});`
-    )() as typeof installMainWorldRecorder;
-
-    const postMessage = vi.spyOn(testWindow, 'postMessage');
-
-    serializedInstallMainWorldRecorder(testWindow);
     postMessage.mockClear();
 
     selectedRoot.dispatchEvent(
@@ -192,53 +111,10 @@ describe('installMainWorldRecorder', () => {
       {
         source: MAIN_WORLD_MESSAGE_SOURCE,
         type: 'RECORDER_READY',
-        payload: { activationToken: 'activation-serialized' },
+        payload: { activationToken: 'activation-direct-runtime' },
       },
       '*'
     );
-  });
-
-  it('reconstructs the runtime installer from source when serialized into main world without a registered global', () => {
-    const selectedRoot = document.createElement('section');
-    selectedRoot.id = 'selected-root';
-    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-runtime-source');
-    document.body.appendChild(selectedRoot);
-
-    Object.assign(globalThis, {
-      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
-    });
-
-    const serializedInstallMainWorldRecorder = new Function(
-      `return (${installMainWorldRecorder.toString()});`
-    )() as typeof installMainWorldRecorder;
-    const postMessage = vi.spyOn(window, 'postMessage');
-
-    serializedInstallMainWorldRecorder(MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
-    postMessage.mockClear();
-
-    selectedRoot.dispatchEvent(
-      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
-        bubbles: true,
-        composed: true,
-      })
-    );
-
-    expect(postMessage).toHaveBeenNthCalledWith(
-      1,
-      {
-        source: MAIN_WORLD_MESSAGE_SOURCE,
-        type: 'RECORDER_READY',
-        payload: { activationToken: 'activation-runtime-source' },
-      },
-      '*'
-    );
-    expect(
-      (
-        globalThis as typeof globalThis & {
-          __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: unknown;
-        }
-      ).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__
-    ).toBeTypeOf('function');
   });
 
   it('posts recorder ready and observed roots messages for the activated element', () => {
@@ -2009,73 +1885,6 @@ describe('installMainWorldRecorder', () => {
     });
   });
 
-  it('reconstructs the serialized runtime source with the same event-task-mutation flow path', async () => {
-    const testWindow = createTestWindow() as Window & {
-      setTimeout: Window['setTimeout'];
-      queueMicrotask: Window['queueMicrotask'];
-    };
-    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
-    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
-
-    const { document: testDocument } = testWindow;
-    const selectedRoot = testDocument.createElement('section');
-    const button = testDocument.createElement('button');
-    const panel = testDocument.createElement('div');
-    selectedRoot.append(button, panel);
-    testDocument.body.appendChild(selectedRoot);
-
-    button.addEventListener('click', () => {
-      testWindow.setTimeout(() => {
-        panel.appendChild(testDocument.createElement('span'));
-      }, 0);
-    });
-
-    Object.assign(globalThis, {
-      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
-    });
-
-    const serializedInstallMainWorldRecorder = new Function(
-      `return (${installMainWorldRecorder.toString()});`
-    )() as typeof installMainWorldRecorder;
-
-    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
-
-    selectedRoot.dispatchEvent(
-      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
-        bubbles: true,
-        composed: true,
-        detail: { activationToken: 'activation-serialized-flow' },
-      })
-    );
-
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await Promise.resolve();
-
-    const snapshot = getFlowSnapshot(testWindow);
-    const eventNode = snapshot.nodes.find((node) => node.kind === 'event');
-    const taskNode = snapshot.nodes.find((node) => node.kind === 'task');
-    const mutationNode = snapshot.nodes.find((node) => node.kind === 'dom-change');
-
-    expect(eventNode).toBeDefined();
-    expect(taskNode).toMatchObject({
-      causeIds: [eventNode?.id],
-    });
-    expect(mutationNode).toMatchObject({
-      causeIds: [taskNode?.id],
-    });
-    expect(snapshot.edges).toContainEqual({
-      sourceId: eventNode?.id,
-      targetId: taskNode?.id,
-      kind: 'causal',
-    });
-    expect(snapshot.edges).toContainEqual({
-      sourceId: taskNode?.id,
-      targetId: mutationNode?.id,
-      kind: 'causal',
-    });
-  });
-
   it('synthesizes a visible effect node when a class change produces visible computed-style changes', async () => {
     const testWindow = createTestWindow();
     testWindow.getComputedStyle = vi.fn((element: Element) => ({
@@ -2117,15 +1926,7 @@ describe('installMainWorldRecorder', () => {
       panel.classList.add('is-open');
     });
 
-    Object.assign(globalThis, {
-      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
-    });
-
-    const serializedInstallMainWorldRecorder = new Function(
-      `return (${installMainWorldRecorder.toString()});`
-    )() as typeof installMainWorldRecorder;
-
-    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
+    installMainWorldRecorder(testWindow);
 
     selectedRoot.dispatchEvent(
       new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {

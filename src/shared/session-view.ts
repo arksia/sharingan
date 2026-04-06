@@ -243,9 +243,10 @@ function buildTimelineItems({
     );
     includedNodes = includedNodes.filter((node) => selectedNodeIds.has(node.id));
   } else if (visibleOnly) {
-    includedNodes = includedNodes.filter((node) =>
+    const highlightedNodes = includedNodes.filter((node) =>
       shouldHighlightTimelineNode(node, options.includeMotion)
     );
+    includedNodes = highlightedNodes.length > 0 ? highlightedNodes : includedNodes;
   }
 
   return includedNodes.map((node) => ({

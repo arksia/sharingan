@@ -135,4 +135,3 @@ export function createRecorderEmitter(targetWindow: Window, source: string): Rec
   };
 }
 
-export const RECORDER_EMITTER_RUNTIME_SOURCE = createRecorderEmitter.toString();

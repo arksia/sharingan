@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
+import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
 import { buildSessionViewModel } from '@/shared/session-view';
 import type { CommandResponse, SessionRecord, SessionStatusSnapshot } from '@/shared/types';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
   session: null,
-  phaseLabel: 'Milestone 7 stylesheet rule causality foundation',
+  phaseLabel: RECORDER_WORKSPACE_PHASE,
   recorder: {
     bootstrapped: false,
     observedRootCount: 0,

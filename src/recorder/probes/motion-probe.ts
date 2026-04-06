@@ -146,8 +146,3 @@ export function createMotionProbe({
   };
 }
 
-export const MOTION_PROBE_RUNTIME_SOURCE = [
-  splitCommaSeparatedValue.toString(),
-  getMotionAttribution.toString(),
-  createMotionProbe.toString(),
-].join('\n');

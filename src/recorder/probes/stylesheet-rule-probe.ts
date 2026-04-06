@@ -60,7 +60,3 @@ export function createStylesheetRuleProbe({
   };
 }
 
-export const STYLESHEET_RULE_PROBE_RUNTIME_SOURCE = [
-  toStylesheetRuleEvidence.toString(),
-  createStylesheetRuleProbe.toString(),
-].join('\n');

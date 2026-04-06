@@ -174,5 +174,3 @@ export function installSchedulerInstrumentation({
   void emitter;
 }
 
-export const SCHEDULER_INSTRUMENTATION_RUNTIME_SOURCE =
-  installSchedulerInstrumentation.toString();

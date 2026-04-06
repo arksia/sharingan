@@ -10,9 +10,8 @@ import {
   createStylesheetRuleChangeRecords,
 } from './recording';
 import {
-  installMainWorldRecorder,
-  MAIN_WORLD_RECORDER_RUNTIME_SOURCE,
-} from '@/recorder/main-world';
+  ensureMainWorldRecorder,
+} from './main-world-injection';
 import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
@@ -62,14 +61,13 @@ function scheduleWindowBroadcast(): void {
     });
 }
 
-async function ensureMainWorldRecorder(tabId: number): Promise<void> {
-  // Main World access is required for real DOM targets and shadow roots.
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    world: 'MAIN',
-    func: installMainWorldRecorder,
-    args: [MAIN_WORLD_RECORDER_RUNTIME_SOURCE],
-  });
+function isFailedCommandResponse(value: unknown): value is CommandResponse {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'success' in value &&
+    (value as { success?: unknown }).success === false
+  );
 }
 
 function hasMatchingActivationToken(
@@ -137,9 +135,22 @@ onMessage(async (message) => {
       try {
         // Install the page listener before activating the selected element.
         await ensureMainWorldRecorder(session.tabId);
-        await sendToTab<RootCaptureActivationPayload>(session.tabId, 'ACTIVATE_ROOT_CAPTURE', {
+        const activationResponse = await sendToTab<RootCaptureActivationPayload, CommandResponse>(
+          session.tabId,
+          'ACTIVATE_ROOT_CAPTURE',
+          {
           activationToken: selection.activationToken,
-        });
+          }
+        );
+        if (isFailedCommandResponse(activationResponse)) {
+          await sessionStore.stopCurrent();
+          await broadcastStatus();
+
+          return {
+            success: false,
+            error: activationResponse.error ?? 'Failed to activate the selected root on the page.',
+          } satisfies CommandResponse;
+        }
       } catch (error) {
         await sessionStore.stopCurrent();
         await broadcastStatus();

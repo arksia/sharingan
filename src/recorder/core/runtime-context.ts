@@ -184,4 +184,3 @@ export function createRuntimeContextTracker({
   };
 }
 
-export const RUNTIME_CONTEXT_RUNTIME_SOURCE = createRuntimeContextTracker.toString();

@@ -1,5 +1,6 @@
 import { generateId } from './messaging';
 import { createRecordingWindowStore } from './recording-window-store';
+import { RECORDER_WORKSPACE_PHASE } from './session-phase';
 import type {
   AsyncContextKind,
   ComputedStyleDiffLog,
@@ -18,7 +19,8 @@ import type {
   StylesheetRuleChangeLog,
 } from './types';
 
-const PHASE_LABEL = 'Milestone 7 stylesheet rule causality foundation';
+const PHASE_LABEL = RECORDER_WORKSPACE_PHASE;
+const TRANSIENT_SESSION_TIMEOUT_MS = 15_000;
 
 const CURRENT_SESSION_KEY = 'sharingan.current-session';
 const CURRENT_RECORDER_KEY = 'sharingan.current-recorder-summary';
@@ -261,8 +263,59 @@ export function createSessionStore({
     return { ...createEmptyRecorderSummary(), ...existing };
   }
 
+  function isExpiredTransientSession(
+    session: SessionRecord,
+    recorderSummary: RecorderSummary
+  ): boolean {
+    const elapsed = now() - session.startedAt;
+    if (elapsed < TRANSIENT_SESSION_TIMEOUT_MS) {
+      return false;
+    }
+
+    if (session.status === 'selecting') {
+      return true;
+    }
+
+    return session.status === 'recording' && !recorderSummary.bootstrapped;
+  }
+
   async function setRecorderSummary(summary: RecorderSummary): Promise<void> {
     await adapter.set(CURRENT_RECORDER_KEY, summary);
+  }
+
+  async function clearTransientSession(session: SessionRecord): Promise<void> {
+    if (session.recordingWindowId) {
+      await recordingWindowStore.finishWindow(session.recordingWindowId, now());
+    }
+
+    await setCurrentSession(null);
+    await setRecorderSummary(createEmptyRecorderSummary());
+  }
+
+  async function getResolvedSnapshotState(): Promise<{
+    session: SessionRecord | null;
+    recorder: RecorderSummary;
+  }> {
+    const [session, recorder] = await Promise.all([getCurrentSession(), getRecorderSummary()]);
+    if (!session) {
+      return {
+        session: null,
+        recorder,
+      };
+    }
+
+    if (!isExpiredTransientSession(session, recorder)) {
+      return {
+        session,
+        recorder,
+      };
+    }
+
+    await clearTransientSession(session);
+    return {
+      session: null,
+      recorder: createEmptyRecorderSummary(),
+    };
   }
 
   return {
@@ -586,7 +639,7 @@ export function createSessionStore({
     },
 
     async getCurrent(): Promise<SessionRecord | null> {
-      return getCurrentSession();
+      return (await getResolvedSnapshotState()).session;
     },
 
     async getCurrentWindow() {
@@ -600,13 +653,13 @@ export function createSessionStore({
     },
 
     async getSnapshot(): Promise<SessionStatusSnapshot> {
-      const session = await getCurrentSession();
+      const { session, recorder } = await getResolvedSnapshotState();
       const recordingWindow = await recordingWindowStore.getCurrentWindow();
 
       return {
         session,
         phaseLabel: PHASE_LABEL,
-        recorder: await getRecorderSummary(),
+        recorder,
         recordingWindow:
           session?.recordingWindowId && recordingWindow?.windowId === session.recordingWindowId
             ? recordingWindow
