@@ -8,7 +8,10 @@ import {
   createStyleChangeRecords,
   createStylesheetRuleChangeRecords,
 } from './recording';
-import { installMainWorldRecorder } from '@/recorder/main-world';
+import {
+  installMainWorldRecorder,
+  MAIN_WORLD_RECORDER_RUNTIME_SOURCE,
+} from '@/recorder/main-world';
 import { sessionStore } from '@/shared/session-store';
 import type {
   CommandResponse,
@@ -49,6 +52,7 @@ async function ensureMainWorldRecorder(tabId: number): Promise<void> {
     target: { tabId },
     world: 'MAIN',
     func: installMainWorldRecorder,
+    args: [MAIN_WORLD_RECORDER_RUNTIME_SOURCE],
   });
 }
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionStore, type SessionStoreAdapter } from './session-store';
 import type {
+  FlowEdge,
+  FlowNode,
   ExecutionContextRecord,
   MutationRecordLog,
   ObservedRootRecord,
@@ -1010,5 +1012,301 @@ describe('createSessionStore', () => {
     await store.markRecorderBootstrapped('token-8');
     snapshot = await store.getSnapshot();
     expect(snapshot.recorder.bootstrapped).toBe(true);
+  });
+
+  it('creates and associates a recording window when the root is selected', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 800;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(50);
+    await store.setSelectedRoot({
+      label: 'section#flow',
+      selectorPreview: 'body > section#flow',
+      activationToken: 'token-flow',
+    });
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.session?.recordingWindowId).toBeDefined();
+    expect(snapshot.recordingWindow).toMatchObject({
+      sessionId: snapshot.session?.sessionId,
+      scope: {
+        rootLabel: 'section#flow',
+        selectorPreview: 'body > section#flow',
+      },
+      nodes: [],
+      edges: [],
+    });
+    expect(snapshot.recordingWindow?.windowId).toBe(snapshot.session?.recordingWindowId);
+  });
+
+  it('marks the active recording window as ended when the session stops', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 900;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(51);
+    await store.setSelectedRoot({
+      label: 'section#flow-stop',
+      selectorPreview: 'body > section#flow-stop',
+      activationToken: 'token-flow-stop',
+    });
+
+    const stopped = await store.stopCurrent();
+    const currentWindow = await (
+      store as unknown as { getCurrentWindow: () => Promise<{ endedAt?: number } | null> }
+    ).getCurrentWindow();
+
+    expect(stopped?.stoppedAt).toBeDefined();
+    expect(currentWindow?.endedAt).toBe(stopped?.stoppedAt);
+  });
+
+  it('ignores stale recording window node appends', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 1000;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(52);
+    await store.setSelectedRoot({
+      label: 'section#flow-stale',
+      selectorPreview: 'body > section#flow-stale',
+      activationToken: 'token-flow-stale',
+    });
+
+    const currentWindow = await (
+      store as unknown as {
+        getCurrentWindow: () => Promise<{ nodes: FlowNode[]; edges: FlowEdge[] } | null>;
+      }
+    ).getCurrentWindow();
+
+    await (
+      store as unknown as {
+        appendWindowNodes: (windowId: string, nodes: FlowNode[], edges: FlowEdge[]) => Promise<void>;
+      }
+    ).appendWindowNodes(
+      'window-stale',
+      [
+        {
+          id: 'flow-node-stale',
+          kind: 'event',
+          timestamp: now,
+        },
+      ],
+      [
+        {
+          sourceId: 'flow-node-stale',
+          targetId: 'flow-node-next',
+          kind: 'causal',
+        },
+      ]
+    );
+
+    const unchangedWindow = await (
+      store as unknown as {
+        getCurrentWindow: () => Promise<{ nodes: FlowNode[]; edges: FlowEdge[] } | null>;
+      }
+    ).getCurrentWindow();
+
+    expect(currentWindow?.nodes).toEqual([]);
+    expect(currentWindow?.edges).toEqual([]);
+    expect(unchangedWindow?.nodes).toEqual([]);
+    expect(unchangedWindow?.edges).toEqual([]);
+  });
+
+  it('projects compatibility recorder appends into the active recording window', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 1100;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(53);
+    await store.setSelectedRoot({
+      label: 'section#flow-projection',
+      selectorPreview: 'body > section#flow-projection',
+      activationToken: 'token-flow-projection',
+    });
+
+    await store.appendRootEvents([
+      {
+        eventId: 'event-1',
+        sessionId: session.sessionId,
+        type: 'click',
+        timestamp: 1101,
+        targetNodeId: 'node-1',
+        targetLabel: 'button#save',
+      },
+    ]);
+
+    await store.appendMutations([
+      {
+        mutationId: 'mutation-1',
+        sessionId: session.sessionId,
+        timestamp: 1102,
+        type: 'childList',
+        targetNodeId: 'node-1',
+        addedNodeIds: ['node-2'],
+      },
+    ]);
+
+    await store.appendStyleChanges([
+      {
+        styleChangeId: 'style-change-1',
+        sessionId: session.sessionId,
+        timestamp: 1103,
+        targetNodeId: 'node-1',
+        source: 'cssom-set-property',
+        property: 'color',
+        oldValue: '',
+        newValue: 'red',
+      },
+    ]);
+
+    await (
+      store as unknown as {
+        appendComputedStyleDiffs: (
+          diffs: Array<{
+            computedStyleDiffId: string;
+            sessionId: string;
+            timestamp: number;
+            targetNodeId: string;
+            source: 'cssom-set-property';
+            property: string;
+            oldValue: string;
+            newValue: string;
+          }>
+        ) => Promise<void>;
+      }
+    ).appendComputedStyleDiffs([
+      {
+        computedStyleDiffId: 'computed-diff-1',
+        sessionId: session.sessionId,
+        timestamp: 1104,
+        targetNodeId: 'node-1',
+        source: 'cssom-set-property',
+        property: 'opacity',
+        oldValue: '1',
+        newValue: '0',
+      },
+    ]);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.recordingWindow?.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'event-1',
+          kind: 'event',
+          targetNodeId: 'node-1',
+          timestamp: 1101,
+        }),
+        expect.objectContaining({
+          id: 'mutation-1',
+          kind: 'dom-change',
+          targetNodeId: 'node-1',
+          timestamp: 1102,
+        }),
+        expect.objectContaining({
+          id: 'style-change-1',
+          kind: 'style-change',
+          targetNodeId: 'node-1',
+          timestamp: 1103,
+        }),
+        expect.objectContaining({
+          id: 'computed-diff-1',
+          kind: 'effect',
+          targetNodeId: 'node-1',
+          timestamp: 1104,
+        }),
+      ])
+    );
+  });
+
+  it('reconciles the recording window root when the selected root is observed', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 1200;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(54);
+    await store.setSelectedRoot({
+      label: 'section#flow-root',
+      selectorPreview: 'body > section#flow-root',
+      activationToken: 'token-flow-root',
+    });
+
+    await store.appendObservedRoots([
+      {
+        rootId: 'root-selected',
+        sessionId: session.sessionId,
+        kind: 'selected-root',
+        rootNodeId: 'node-real-root',
+        label: 'section#flow-root',
+        nodeCount: 4,
+      },
+    ]);
+
+    const snapshot = await store.getSnapshot();
+
+    expect(snapshot.session?.targetRootNodeId).toBe('node-real-root');
+    expect(snapshot.recordingWindow?.scope.rootNodeId).toBe('node-real-root');
+    expect(snapshot.recordingWindow?.domTree.nodeId).toBe('node-real-root');
+  });
+
+  it('finishes the previous recording window before starting a new selection', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 1300;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    await store.beginSelection(55);
+    await store.setSelectedRoot({
+      label: 'section#first',
+      selectorPreview: 'body > section#first',
+      activationToken: 'token-first',
+    });
+
+    const firstWindow = await (
+      store as unknown as {
+        getCurrentWindow: () => Promise<{ windowId: string; endedAt?: number } | null>;
+      }
+    ).getCurrentWindow();
+
+    await store.beginSelection(56);
+
+    const persistedWindow = await adapter.get<{
+      windowId: string;
+      endedAt?: number;
+    }>('sharingan.current-recording-window');
+
+    expect(persistedWindow?.windowId).toBe(firstWindow?.windowId);
+    expect(persistedWindow?.endedAt).toBeDefined();
   });
 });

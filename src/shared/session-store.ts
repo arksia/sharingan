@@ -1,7 +1,10 @@
 import { generateId } from './messaging';
+import { createRecordingWindowStore } from './recording-window-store';
 import type {
   AsyncContextKind,
   ComputedStyleDiffLog,
+  FlowEdge,
+  FlowNode,
   ExecutionContextRecord,
   MutationRecordLog,
   ObservedRootRecord,
@@ -215,6 +218,10 @@ export function createSessionStore({
   createId = (prefix: string) => generateId(prefix),
 }: SessionStoreOptions) {
   let pending = Promise.resolve();
+  const recordingWindowStore = createRecordingWindowStore({
+    adapter,
+    createId,
+  });
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = pending.then(operation, operation);
@@ -231,6 +238,18 @@ export function createSessionStore({
     sessionId: string
   ): boolean {
     return records.every((record) => record.sessionId === sessionId);
+  }
+
+  async function appendCompatibilityNodes(
+    session: SessionRecord,
+    nodes: FlowNode[],
+    edges: FlowEdge[] = []
+  ): Promise<void> {
+    if (!session.recordingWindowId || nodes.length === 0) {
+      return;
+    }
+
+    await recordingWindowStore.appendNodes(session.recordingWindowId, nodes, edges);
   }
 
   async function getCurrentSession(): Promise<SessionRecord | null> {
@@ -261,6 +280,14 @@ export function createSessionStore({
   return {
     async beginSelection(tabId: number): Promise<SessionRecord> {
       return enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (currentSession?.recordingWindowId && currentSession.status !== 'stopped') {
+          await recordingWindowStore.finishWindow(
+            currentSession.recordingWindowId,
+            currentSession.stoppedAt ?? now()
+          );
+        }
+
         const session = buildSession(tabId, 'selecting', now, createId);
         await setCurrentSession(session);
         await setRecorderSummary(createEmptyRecorderSummary());
@@ -291,10 +318,20 @@ export function createSessionStore({
           ...currentSession,
           status: 'recording',
           activationToken: selection.activationToken,
+          targetRootNodeId: createId('node'),
           targetRootLabel: selection.label,
           targetRootSelectorPreview: selection.selectorPreview,
           instrumentationHealth: 'planned',
         };
+
+        const recordingWindow = await recordingWindowStore.beginWindow({
+          sessionId: nextSession.sessionId,
+          rootNodeId: nextSession.targetRootNodeId!,
+          rootLabel: selection.label,
+          selectorPreview: selection.selectorPreview,
+          startedAt: now(),
+        });
+        nextSession.recordingWindowId = recordingWindow.windowId;
 
         await setCurrentSession(nextSession);
         return nextSession;
@@ -335,7 +372,36 @@ export function createSessionStore({
         const existing = (await adapter.get<ObservedRootRecord[]>(key)) ?? [];
         const next = existing.concat(observedRoots);
         const summary = await getRecorderSummary();
+        const selectedRoot = observedRoots.find((root) => root.kind === 'selected-root');
+        let activeSession = currentSession;
 
+        if (
+          selectedRoot &&
+          currentSession.recordingWindowId &&
+          currentSession.targetRootNodeId !== selectedRoot.rootNodeId
+        ) {
+          activeSession = {
+            ...currentSession,
+            targetRootNodeId: selectedRoot.rootNodeId,
+            targetRootLabel: selectedRoot.label,
+          };
+          await recordingWindowStore.updateRoot(
+            currentSession.recordingWindowId,
+            selectedRoot.rootNodeId,
+            selectedRoot.label
+          );
+          await setCurrentSession(activeSession);
+        }
+
+        await appendCompatibilityNodes(
+          activeSession,
+          observedRoots.map((root) => ({
+            id: root.rootId,
+            kind: 'effect',
+            timestamp: now(),
+            targetNodeId: root.rootNodeId,
+          }))
+        );
         await adapter.set(key, next);
         // Store derived metrics so UI reads stay cheap.
         await setRecorderSummary({
@@ -362,6 +428,15 @@ export function createSessionStore({
         const next = existing.concat(rootEvents);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          rootEvents.map((event) => ({
+            id: event.eventId,
+            kind: 'event',
+            timestamp: event.timestamp,
+            targetNodeId: event.targetNodeId,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -387,6 +462,14 @@ export function createSessionStore({
         const next = existing.concat(contexts);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          contexts.map((context) => ({
+            id: context.contextId,
+            kind: 'task',
+            timestamp: context.startedAt,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -413,6 +496,15 @@ export function createSessionStore({
         const next = existing.concat(mutations);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          mutations.map((mutation) => ({
+            id: mutation.mutationId,
+            kind: 'dom-change',
+            timestamp: mutation.timestamp,
+            targetNodeId: mutation.targetNodeId,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -438,6 +530,15 @@ export function createSessionStore({
         const next = existing.concat(styleChanges);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          styleChanges.map((styleChange) => ({
+            id: styleChange.styleChangeId,
+            kind: 'style-change',
+            timestamp: styleChange.timestamp,
+            targetNodeId: styleChange.targetNodeId,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -465,6 +566,14 @@ export function createSessionStore({
         const next = existing.concat(stylesheetRuleChanges);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          stylesheetRuleChanges.map((change) => ({
+            id: change.stylesheetRuleChangeId,
+            kind: 'style-change',
+            timestamp: change.timestamp,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -490,6 +599,15 @@ export function createSessionStore({
         const next = existing.concat(diffs);
         const summary = await getRecorderSummary();
 
+        await appendCompatibilityNodes(
+          currentSession,
+          diffs.map((diff) => ({
+            id: diff.computedStyleDiffId,
+            kind: 'effect',
+            timestamp: diff.timestamp,
+            targetNodeId: diff.targetNodeId,
+          }))
+        );
         await adapter.set(key, next);
         await setRecorderSummary({
           ...summary,
@@ -516,8 +634,27 @@ export function createSessionStore({
           stoppedAt: now(),
         };
 
+        if (nextSession.recordingWindowId && nextSession.stoppedAt) {
+          await recordingWindowStore.finishWindow(nextSession.recordingWindowId, nextSession.stoppedAt);
+        }
+
         await setCurrentSession(nextSession);
         return nextSession;
+      });
+    },
+
+    async appendWindowNodes(windowId: string, nodes: FlowNode[], edges: FlowEdge[]): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (
+          !isRecordingSession(currentSession) ||
+          !currentSession.recordingWindowId ||
+          currentSession.recordingWindowId !== windowId
+        ) {
+          return;
+        }
+
+        await recordingWindowStore.appendNodes(windowId, nodes, edges);
       });
     },
 
@@ -525,11 +662,28 @@ export function createSessionStore({
       return getCurrentSession();
     },
 
+    async getCurrentWindow() {
+      const session = await getCurrentSession();
+      const recordingWindow = await recordingWindowStore.getCurrentWindow();
+      if (!session?.recordingWindowId || recordingWindow?.windowId !== session.recordingWindowId) {
+        return null;
+      }
+
+      return recordingWindow;
+    },
+
     async getSnapshot(): Promise<SessionStatusSnapshot> {
+      const session = await getCurrentSession();
+      const recordingWindow = await recordingWindowStore.getCurrentWindow();
+
       return {
-        session: await getCurrentSession(),
+        session,
         phaseLabel: PHASE_LABEL,
         recorder: await getRecorderSummary(),
+        recordingWindow:
+          session?.recordingWindowId && recordingWindow?.windowId === session.recordingWindowId
+            ? recordingWindow
+            : null,
       };
     },
   };

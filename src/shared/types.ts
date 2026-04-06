@@ -1,3 +1,8 @@
+import type { RecordingWindow } from './flow-types';
+
+export type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
+export { createEmptyRecordingWindow } from './flow-types';
+
 export type Timestamp = number;
 
 export type SessionStatus = 'idle' | 'selecting' | 'recording' | 'stopped';
@@ -11,6 +16,7 @@ export interface SessionRecord {
   startedAt: Timestamp;
   stoppedAt?: Timestamp;
   activationToken?: string;
+  recordingWindowId?: string;
   targetRootNodeId?: string;
   targetRootLabel?: string;
   targetRootSelectorPreview?: string;
@@ -21,6 +27,7 @@ export interface SessionStatusSnapshot {
   session: SessionRecord | null;
   phaseLabel: string;
   recorder: RecorderSummary;
+  recordingWindow?: RecordingWindow | null;
 }
 
 export interface RootSelectionPayload {
@@ -80,6 +87,7 @@ export interface StylesheetRuleChangeDraft {
   timestamp: Timestamp;
   selectorText: string;
   ruleIndex: number;
+  targetNodeIds?: string[];
   source:
     | 'insert-rule'
     | 'delete-rule'
@@ -153,6 +161,7 @@ export interface StylesheetRuleChangeLog {
   timestamp: Timestamp;
   selectorText: string;
   ruleIndex: number;
+  targetNodeIds?: string[];
   source: StylesheetRuleChangeDraft['source'];
   property?: string;
   oldValue?: string;

@@ -3,10 +3,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAIN_WORLD_MESSAGE_SOURCE,
+  MAIN_WORLD_RECORDER_RUNTIME_SOURCE,
   ROOT_CAPTURE_ACTIVATE_EVENT,
   collectObservedRoots,
   installMainWorldRecorder,
 } from './main-world';
+
+const defaultMainWorldRuntimeInstaller = (
+  globalThis as typeof globalThis & {
+    __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: (targetWindow?: Window) => void;
+  }
+).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__;
 
 describe('collectObservedRoots', () => {
   it('includes the selected root and only nested open shadow roots', () => {
@@ -52,12 +59,110 @@ function createTestWindow(): Window {
   } as unknown as Window;
 }
 
+function getFlowSnapshot(targetWindow: Window) {
+  const recorder = (
+    targetWindow as Window & {
+      __SHARINGAN_MAIN_WORLD_RECORDER__?: {
+        getFlowSnapshot?: () => {
+          nodes: {
+            id: string;
+            kind: string;
+            causeIds?: string[];
+            targetNodeId?: string;
+            summary?: string;
+            visibilityScore?: number;
+            evidence?: unknown[];
+          }[];
+          edges: {
+            sourceId: string;
+            targetId: string;
+            kind: string;
+          }[];
+        };
+      };
+    }
+  ).__SHARINGAN_MAIN_WORLD_RECORDER__;
+
+  expect(recorder?.getFlowSnapshot).toBeTypeOf('function');
+  return recorder!.getFlowSnapshot!();
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
+  Object.assign(globalThis, {
+    __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: defaultMainWorldRuntimeInstaller,
+  });
   document.body.innerHTML = '';
 });
 
 describe('installMainWorldRecorder', () => {
+  it('stays a thin assembly entrypoint and delegates runtime work', () => {
+    const source = installMainWorldRecorder.toString();
+
+    expect(source).toContain('__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__');
+    expect(source).not.toContain('postMessage(');
+    expect(source).not.toContain('collectObservedRootsInPage');
+  });
+
+  it('delegates to the registered global runtime installer', () => {
+    const testWindow = createTestWindow();
+    const runtimeInstaller = vi.fn();
+
+    Object.assign(globalThis, {
+      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: runtimeInstaller,
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    expect(runtimeInstaller).toHaveBeenCalledWith(testWindow);
+  });
+
+  it('prefers a supplied runtime source over a pre-existing page-global installer', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-source-wins');
+    testDocument.body.appendChild(selectedRoot);
+
+    const staleRuntimeInstaller = vi.fn();
+    Object.assign(globalThis, {
+      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: staleRuntimeInstaller,
+    });
+
+    const serializedInstallMainWorldRecorder = new Function(
+      `return (${installMainWorldRecorder.toString()});`
+    )() as typeof installMainWorldRecorder;
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+      })
+    );
+
+    expect(staleRuntimeInstaller).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenNthCalledWith(
+      1,
+      {
+        source: MAIN_WORLD_MESSAGE_SOURCE,
+        type: 'RECORDER_READY',
+        payload: { activationToken: 'activation-source-wins' },
+      },
+      '*'
+    );
+    expect(
+      (
+        globalThis as typeof globalThis & {
+          __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: unknown;
+        }
+      ).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__
+    ).not.toBe(staleRuntimeInstaller);
+  });
+
   it('still activates after function serialization and reads the activation token from the target attribute', () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;
@@ -91,6 +196,49 @@ describe('installMainWorldRecorder', () => {
       },
       '*'
     );
+  });
+
+  it('reconstructs the runtime installer from source when serialized into main world without a registered global', () => {
+    const selectedRoot = document.createElement('section');
+    selectedRoot.id = 'selected-root';
+    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-runtime-source');
+    document.body.appendChild(selectedRoot);
+
+    Object.assign(globalThis, {
+      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
+    });
+
+    const serializedInstallMainWorldRecorder = new Function(
+      `return (${installMainWorldRecorder.toString()});`
+    )() as typeof installMainWorldRecorder;
+    const postMessage = vi.spyOn(window, 'postMessage');
+
+    serializedInstallMainWorldRecorder(MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+      })
+    );
+
+    expect(postMessage).toHaveBeenNthCalledWith(
+      1,
+      {
+        source: MAIN_WORLD_MESSAGE_SOURCE,
+        type: 'RECORDER_READY',
+        payload: { activationToken: 'activation-runtime-source' },
+      },
+      '*'
+    );
+    expect(
+      (
+        globalThis as typeof globalThis & {
+          __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__?: unknown;
+        }
+      ).__SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__
+    ).toBeTypeOf('function');
   });
 
   it('posts recorder ready and observed roots messages for the activated element', () => {
@@ -584,6 +732,59 @@ describe('installMainWorldRecorder', () => {
         }),
       ])
     );
+    expect(styleChanges).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'style-attribute',
+          property: 'style',
+        }),
+      ])
+    );
+  });
+
+  it('does not emit duplicate style-attribute evidence for cssText writes', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.style.cssText = 'display: none; opacity: 0;';
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-style-css-text' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const styleChanges = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_STYLE_CHANGES')
+      .flatMap((message) => {
+        const payload = (message as {
+          payload?: { styleChanges?: Record<string, unknown>[] };
+        }).payload;
+        return payload?.styleChanges ?? [];
+      });
+
+    const styleAttributeChanges = styleChanges.filter(
+      (change) => change.source === 'style-attribute' && change.property === 'style'
+    );
+
+    expect(styleAttributeChanges).toHaveLength(1);
   });
 
   it('does not guess style attribution after the event task has fully ended', async () => {
@@ -939,7 +1140,7 @@ describe('installMainWorldRecorder', () => {
     ensureAsyncContext('promise-then');
   });
 
-  it('attributes message channel callbacks scheduled during a root event', async () => {
+  it('does not attribute delayed message channel delivery from sender postMessage timing', async () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;
     const selectedRoot = testDocument.createElement('section');
@@ -970,14 +1171,14 @@ describe('installMainWorldRecorder', () => {
     );
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-message-channel-next' },
+      })
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
-
-    const rootEventMessages = postMessage.mock.calls
-      .map(([message]) => message)
-      .filter((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS');
-    const rootEventId = (rootEventMessages[0] as {
-      payload?: { rootEvents?: { eventId?: string }[] };
-    }).payload?.rootEvents?.[0]?.eventId;
 
     const emittedContexts = postMessage.mock.calls
       .map(([message]) => message)
@@ -995,14 +1196,10 @@ describe('installMainWorldRecorder', () => {
         return payload?.contexts ?? [];
       });
 
-    const messageChannelContext = emittedContexts.find(
+    const messageChannelContexts = emittedContexts.filter(
       (context) => context.kind === 'message-channel'
     );
-    expect(messageChannelContext).toMatchObject({
-      kind: 'message-channel',
-      rootEventId,
-      contextId: expect.any(String),
-    });
+    expect(messageChannelContexts).toHaveLength(0);
 
     const mutationMessages = postMessage.mock.calls
       .map(([message]) => message)
@@ -1013,12 +1210,12 @@ describe('installMainWorldRecorder', () => {
       source: MAIN_WORLD_MESSAGE_SOURCE,
       type: 'RECORDER_MUTATIONS',
       payload: {
-        activationToken: 'activation-message-channel',
+        activationToken: 'activation-message-channel-next',
         mutations: [
           expect.objectContaining({
             type: 'attributes',
-            rootEventId,
-            contextId: expect.any(String),
+            rootEventId: undefined,
+            contextId: undefined,
           }),
         ],
       },
@@ -1577,5 +1774,735 @@ describe('installMainWorldRecorder', () => {
       rootEventId,
       contextId,
     });
+  });
+
+  it('adds an event flow node for an in-scope click', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-flow-event' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+
+    const snapshot = getFlowSnapshot(testWindow);
+    expect(snapshot.nodes).toEqual([
+      expect.objectContaining({
+        kind: 'event',
+        causeIds: [],
+      }),
+    ]);
+  });
+
+  it('links timeout task nodes back to the originating event node', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      testWindow.setTimeout(() => undefined, 0);
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-flow-timeout' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const eventNode = snapshot.nodes.find((node) => node.kind === 'event');
+    const taskNode = snapshot.nodes.find((node) => node.kind === 'task');
+
+    expect(eventNode).toBeDefined();
+    expect(taskNode).toMatchObject({
+      causeIds: [eventNode?.id],
+    });
+    expect(snapshot.edges).toContainEqual({
+      sourceId: eventNode?.id,
+      targetId: taskNode?.id,
+      kind: 'causal',
+    });
+  });
+
+  it('links mutation nodes to the preceding task node when DOM work happens in a timeout', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      testWindow.setTimeout(() => {
+        panel.appendChild(testDocument.createElement('span'));
+      }, 0);
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-flow-mutation' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const taskNode = snapshot.nodes.find((node) => node.kind === 'task');
+    const mutationNode = snapshot.nodes.find((node) => node.kind === 'dom-change');
+
+    expect(taskNode).toBeDefined();
+    expect(mutationNode).toMatchObject({
+      causeIds: [taskNode?.id],
+    });
+    expect(snapshot.edges).toContainEqual({
+      sourceId: taskNode?.id,
+      targetId: mutationNode?.id,
+      kind: 'causal',
+    });
+  });
+
+  it('reconstructs the serialized runtime source with the same event-task-mutation flow path', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      testWindow.setTimeout(() => {
+        panel.appendChild(testDocument.createElement('span'));
+      }, 0);
+    });
+
+    Object.assign(globalThis, {
+      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
+    });
+
+    const serializedInstallMainWorldRecorder = new Function(
+      `return (${installMainWorldRecorder.toString()});`
+    )() as typeof installMainWorldRecorder;
+
+    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-serialized-flow' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const eventNode = snapshot.nodes.find((node) => node.kind === 'event');
+    const taskNode = snapshot.nodes.find((node) => node.kind === 'task');
+    const mutationNode = snapshot.nodes.find((node) => node.kind === 'dom-change');
+
+    expect(eventNode).toBeDefined();
+    expect(taskNode).toMatchObject({
+      causeIds: [eventNode?.id],
+    });
+    expect(mutationNode).toMatchObject({
+      causeIds: [taskNode?.id],
+    });
+    expect(snapshot.edges).toContainEqual({
+      sourceId: eventNode?.id,
+      targetId: taskNode?.id,
+      kind: 'causal',
+    });
+    expect(snapshot.edges).toContainEqual({
+      sourceId: taskNode?.id,
+      targetId: mutationNode?.id,
+      kind: 'causal',
+    });
+  });
+
+  it('synthesizes a visible effect node when a class change produces visible computed-style changes', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(0, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    panel.className = 'panel';
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      panel.classList.add('is-open');
+    });
+
+    Object.assign(globalThis, {
+      __SHARINGAN_INSTALL_MAIN_WORLD_RECORDER__: undefined,
+    });
+
+    const serializedInstallMainWorldRecorder = new Function(
+      `return (${installMainWorldRecorder.toString()});`
+    )() as typeof installMainWorldRecorder;
+
+    serializedInstallMainWorldRecorder(testWindow, MAIN_WORLD_RECORDER_RUNTIME_SOURCE);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-effect-class-change' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const computedNodes = snapshot.nodes.filter(
+      (node) =>
+        node.kind === 'style-change' &&
+        Array.isArray(node.evidence) &&
+        node.evidence.some(
+          (evidence) =>
+            typeof evidence === 'object' &&
+            evidence !== null &&
+            'kind' in evidence &&
+            (evidence as { kind?: string }).kind === 'computed-style'
+        )
+    );
+    const effectNodes = snapshot.nodes.filter((node) => node.kind === 'effect');
+    const expandEffectNode = effectNodes.find((node) => node.summary?.includes('expand'));
+
+    expect(computedNodes.length).toBeGreaterThan(1);
+    expect(effectNodes).toHaveLength(1);
+    expect(expandEffectNode).toMatchObject({
+      kind: 'effect',
+      targetNodeId: expect.any(String),
+    });
+    expect(expandEffectNode?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'computed-style',
+          property: 'opacity',
+        }),
+        expect.objectContaining({
+          kind: 'computed-style',
+          property: 'height',
+        }),
+      ])
+    );
+    expect((expandEffectNode as { summary?: string } | undefined)?.summary).toContain('expand');
+  });
+
+  it('does not attach unrelated stylesheet rule evidence to a visible effect', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(0, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const unrelatedPanel = testDocument.createElement('div');
+    unrelatedPanel.className = 'rule-target';
+    const effectPanel = testDocument.createElement('div');
+    effectPanel.className = 'effect-panel';
+    selectedRoot.append(button, unrelatedPanel, effectPanel);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.rule-target { color: black; }';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      const rule = sheet?.cssRules[0] as CSSStyleRule | undefined;
+      rule?.style.setProperty('color', 'red');
+      effectPanel.classList.add('is-open');
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-effect-rule-association' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const effectNode = snapshot.nodes.find(
+      (node) => node.kind === 'effect' && node.summary?.includes('expand')
+    ) as { evidence?: unknown[] } | undefined;
+
+    expect(effectNode).toBeDefined();
+    expect(effectNode?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'stylesheet-rule',
+          selectorText: '.rule-target',
+        }),
+      ])
+    );
+  });
+
+  it('does not attach same-target rule evidence when the changed property is unrelated to the effect', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(255, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    panel.className = 'panel';
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.panel { color: black; }';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      panel.classList.add('is-open');
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      const rule = sheet?.cssRules[0] as CSSStyleRule | undefined;
+      rule?.style.setProperty('color', 'red');
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-effect-rule-property-filter' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const effectNode = snapshot.nodes.find(
+      (node) => node.kind === 'effect' && node.summary?.includes('expand')
+    ) as { evidence?: unknown[] } | undefined;
+
+    expect(effectNode).toBeDefined();
+    expect(effectNode?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'stylesheet-rule',
+          property: 'color',
+        }),
+      ])
+    );
+  });
+
+  it('does not attach insert-rule evidence when only declaration prefixes overlap', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(0, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    panel.className = 'panel';
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.panel {}';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      sheet?.insertRule('.panel.is-open { line-height: 1.2; }', 0);
+      panel.classList.add('is-open');
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-effect-rule-prefix-filter' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const effectNode = snapshot.nodes.find(
+      (node) => node.kind === 'effect' && node.summary?.includes('expand')
+    ) as { evidence?: unknown[] } | undefined;
+
+    expect(effectNode).toBeDefined();
+    expect(effectNode?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'stylesheet-rule',
+          selectorText: '.panel.is-open',
+          newValue: '.panel.is-open { line-height: 1.2; }',
+        }),
+      ])
+    );
+  });
+
+  it('records transition parameters inside a motion node', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn(() => ({
+      getPropertyValue() {
+        return '';
+      },
+      transitionProperty: 'height, opacity',
+      transitionDuration: '240ms, 180ms',
+      transitionDelay: '40ms, 0ms',
+      transitionTimingFunction: 'ease, ease-out',
+      animationName: 'none',
+      animationDuration: '0s',
+      animationDelay: '0s',
+      animationIterationCount: '1',
+      animationFillMode: 'none',
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      const transitionEvent = new Event('transitionrun', { bubbles: true });
+      Object.defineProperty(transitionEvent, 'propertyName', {
+        configurable: true,
+        value: 'height',
+      });
+      panel.dispatchEvent(transitionEvent);
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-motion' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const motionNode = snapshot.nodes.find((node) => node.kind === 'motion') as
+      | {
+          evidence?: Array<{
+            motionType?: string;
+            properties?: string[];
+            durations?: string[];
+            delays?: string[];
+          }>;
+        }
+      | undefined;
+
+    expect(motionNode).toBeDefined();
+    expect(motionNode?.evidence?.[0]).toMatchObject({
+      motionType: 'transition',
+      properties: ['height', 'opacity'],
+      durations: ['240ms', '180ms'],
+      delays: ['40ms', '0ms'],
+    });
+  });
+
+  it('keeps rule changes as evidence while the main timeline is led by an effect node', async () => {
+    const testWindow = createTestWindow();
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const expanded = element.classList.contains('is-open');
+
+        switch (property) {
+          case 'display':
+            return 'block';
+          case 'visibility':
+            return 'visible';
+          case 'opacity':
+            return expanded ? '1' : '0';
+          case 'width':
+            return '320px';
+          case 'height':
+            return expanded ? '320px' : '0px';
+          case 'transform':
+            return 'none';
+          case 'color':
+            return 'rgb(0, 0, 0)';
+          case 'background-color':
+            return 'rgba(0, 0, 0, 0)';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    const panel = testDocument.createElement('div');
+    panel.className = 'panel';
+    selectedRoot.append(button, panel);
+    testDocument.body.appendChild(selectedRoot);
+
+    const styleElement = testDocument.createElement('style');
+    styleElement.textContent = '.panel {}';
+    testDocument.head.appendChild(styleElement);
+
+    button.addEventListener('click', () => {
+      const sheet = styleElement.sheet as CSSStyleSheet | null;
+      sheet?.insertRule('.panel.is-open { height: 320px; opacity: 1; }', 0);
+      panel.classList.add('is-open');
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-rule-effect' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const snapshot = getFlowSnapshot(testWindow);
+    const ruleNode = snapshot.nodes.find(
+      (node) =>
+        node.kind === 'style-change' &&
+        Array.isArray(node.evidence) &&
+        node.evidence.some(
+          (evidence) =>
+            typeof evidence === 'object' &&
+            evidence !== null &&
+            'kind' in evidence &&
+            (evidence as { kind?: string }).kind === 'stylesheet-rule'
+        )
+    );
+    const effectNode = snapshot.nodes.find((node) => node.kind === 'effect') as
+      | {
+          visibilityScore?: number;
+          evidence?: Array<{ kind?: string; source?: string }>;
+        }
+      | undefined;
+
+    expect(ruleNode).toBeDefined();
+    expect(effectNode).toBeDefined();
+    expect(effectNode?.visibilityScore).toBeGreaterThan(ruleNode?.visibilityScore ?? -1);
+    expect(effectNode?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'stylesheet-rule',
+          source: 'insert-rule',
+        }),
+      ])
+    );
+  });
+
+  it('does not append stale timeout tasks from activation A into activation B flow', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const rootA = testDocument.createElement('section');
+    const buttonA = testDocument.createElement('button');
+    rootA.appendChild(buttonA);
+    const rootB = testDocument.createElement('section');
+    testDocument.body.append(rootA, rootB);
+
+    buttonA.addEventListener('click', () => {
+      testWindow.setTimeout(() => undefined, 0);
+    });
+
+    installMainWorldRecorder(testWindow);
+
+    rootA.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-a' },
+      })
+    );
+
+    buttonA.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+
+    rootB.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-b' },
+      })
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const snapshot = getFlowSnapshot(testWindow);
+    expect(snapshot.nodes).toEqual([]);
+    expect(snapshot.edges).toEqual([]);
   });
 });
