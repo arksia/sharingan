@@ -78,6 +78,7 @@ function createSnapshot(): SessionStatusSnapshot {
           },
         ],
       },
+      frames: [],
       nodes: [
         {
           id: 'event-1',
@@ -212,6 +213,8 @@ describe('PanelApp', () => {
     expect(container.textContent).toContain('Stop');
 
     expect(container.querySelector('[data-panel-section="timeline"]')).not.toBeNull();
+    expect(container.querySelector('[data-review-filmstrip]')).not.toBeNull();
+    expect(container.textContent).toContain('Changes');
     expect(container.querySelector('[data-panel-column="dom-tree"]')).not.toBeNull();
     expect(container.querySelector('[data-panel-column="detail"]')).not.toBeNull();
 
@@ -226,12 +229,14 @@ describe('PanelApp', () => {
     expect(container.textContent).toContain('Derived');
     expect(container.textContent).toContain('Direct Changes');
     expect(container.textContent).toContain('Derived Changes');
+    expect(container.textContent).toContain('Frame Context');
+    expect(container.textContent).toContain('Start');
+    expect(container.textContent).toContain('panel became visible');
     expect(container.textContent).toContain('Computed Style');
     expect(container.textContent).toContain('margin-top');
     expect(container.textContent).toContain('0px');
     expect(container.textContent).toContain('12px');
     expect(container.textContent).toContain('Derived Results');
-    expect(container.textContent).toContain('panel became visible');
     expect(container.textContent).toContain('Derived From Class Change');
     expect(container.textContent).toContain('span.copy');
   });

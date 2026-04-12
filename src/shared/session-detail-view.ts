@@ -27,9 +27,15 @@ export interface SessionDetailDerivedResult {
   derivationLabel: string;
 }
 
+export interface SessionDetailFrameContext {
+  beforeLabel?: string;
+  afterLabel?: string;
+}
+
 export interface SessionDetailPaneViewModel {
   title: string;
   sections: SessionDetailSection[];
+  frameContext?: SessionDetailFrameContext;
   changes: SessionDetailChange[];
   causes: SessionDetailCause[];
   derivedResults: SessionDetailDerivedResult[];
@@ -39,6 +45,13 @@ export interface SessionDetailPaneViewModel {
 export interface SessionDetailTimelineItem {
   id: string;
   summary: string;
+}
+
+export interface SessionDetailFrameItem {
+  id: string;
+  label: string;
+  timestamp: number;
+  timestampLabel: string;
 }
 
 interface SessionDetailChangeRow extends SessionDetailChange {
@@ -333,14 +346,38 @@ function buildDerivedResults(
     }));
 }
 
+function buildFrameContext(
+  activeNode: FlowNode,
+  frames: SessionDetailFrameItem[]
+): SessionDetailFrameContext | undefined {
+  if (frames.length === 0) {
+    return undefined;
+  }
+
+  const sortedFrames = frames.slice().sort((left, right) => left.timestamp - right.timestamp);
+  const before = [...sortedFrames].reverse().find((frame) => frame.timestamp <= activeNode.timestamp);
+  const after = sortedFrames.find((frame) => frame.timestamp >= activeNode.timestamp);
+
+  if (!before && !after) {
+    return undefined;
+  }
+
+  return {
+    beforeLabel: before ? `${before.label} · ${before.timestampLabel}` : undefined,
+    afterLabel: after ? `${after.label} · ${after.timestampLabel}` : undefined,
+  };
+}
+
 export function buildSessionDetailPane(
   {
     timelineItems,
+    frames,
     nodes,
     selectedFlowNodeId,
     targetLabels,
   }: {
     timelineItems: SessionDetailTimelineItem[];
+    frames: SessionDetailFrameItem[];
     nodes: FlowNode[];
     selectedFlowNodeId?: string;
     targetLabels: Map<string, string>;
@@ -355,6 +392,7 @@ export function buildSessionDetailPane(
     return {
       title: translator.t('sessionView.detail.title'),
       sections: [],
+      frameContext: undefined,
       changes: [],
       causes: [],
       derivedResults: [],
@@ -368,6 +406,7 @@ export function buildSessionDetailPane(
     return {
       title: translator.t('sessionView.detail.title'),
       sections: [],
+      frameContext: undefined,
       changes: [],
       causes: [],
       derivedResults: [],
@@ -426,6 +465,7 @@ export function buildSessionDetailPane(
   return {
     title: activeNode.summary ?? activeItem.summary,
     sections,
+    frameContext: buildFrameContext(activeNode, frames),
     changes: buildChangeRows(activeNode, nodesById, translator),
     causes: (activeNode.causeIds ?? []).map((causeId) => ({
       id: causeId,

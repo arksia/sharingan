@@ -27,6 +27,7 @@ describe('createEmptyRecordingWindow', () => {
         children: [],
         markers: [],
       },
+      frames: [],
       nodes: [],
       edges: [],
     });

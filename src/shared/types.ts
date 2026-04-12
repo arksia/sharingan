@@ -1,6 +1,17 @@
-import type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
+import type {
+  DomNodeSnapshot,
+  FlowEdge,
+  FlowNode,
+  RecordingWindow,
+} from './flow-types';
 
-export type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
+export type {
+  DomNodeSnapshot,
+  FlowEdge,
+  FlowNode,
+  RecordingWindow,
+  RecordingWindowFrame,
+} from './flow-types';
 export { createEmptyRecordingWindow } from './flow-types';
 
 export type Timestamp = number;

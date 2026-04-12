@@ -23,29 +23,46 @@ export function FlowTimelinePanel({
       </header>
       <div className="workspace-card timeline-panel">
         {timeline.items.length > 0 ? (
-          <div className="timeline-tracks">
-            {timeline.tracks.map((track) => (
-              <div key={track.id} className="timeline-track" data-track-id={track.id}>
-                <div className="timeline-track-label">{track.label}</div>
-                <div className="timeline-track-lane">
-                  <div className="timeline-track-line" />
-                  {track.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`timeline-node timeline-node-${item.kind}${item.selected ? ' is-selected' : ''}`}
-                      style={{ left: `${item.positionPercent}%` }}
-                      data-flow-item-id={item.id}
-                      onClick={() => onSelectItem(item.id)}
-                    >
-                      <span className="timeline-node-kind">{item.kindLabel}</span>
-                      <strong>{item.summary}</strong>
-                      <time>{item.timestampLabel}</time>
-                    </button>
-                  ))}
-                </div>
+          <div className="review-timeline">
+            <div className="filmstrip-track" data-review-filmstrip>
+              <div className="timeline-track-label">{timeline.filmstripLabel}</div>
+              <div className="filmstrip-lane">
+                {timeline.frames.map((frame) => (
+                  <div
+                    key={frame.id}
+                    className="filmstrip-frame"
+                    style={{ left: `${frame.positionPercent}%` }}
+                  >
+                    {frame.imageUrl ? (
+                      <img className="filmstrip-frame-thumb" src={frame.imageUrl} alt={frame.label} />
+                    ) : (
+                      <div className="filmstrip-frame-thumb" />
+                    )}
+                    <strong>{frame.label}</strong>
+                    <time>{frame.timestampLabel}</time>
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
+            <div className="timeline-track" data-track-id="changes">
+              <div className="timeline-track-label">{timeline.trackLabel}</div>
+              <div className="timeline-track-lane is-changes">
+                <div className="timeline-track-line" />
+                {timeline.items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`timeline-point timeline-point-${item.kind}${item.selected ? ' is-selected' : ''}`}
+                    style={{ left: `${item.positionPercent}%` }}
+                    data-flow-item-id={item.id}
+                    onClick={() => onSelectItem(item.id)}
+                    title={`${item.summary} · ${item.timestampLabel}`}
+                  >
+                    <span className="sr-only">{item.summary}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
           <p className="workspace-empty">{timeline.emptyLabel}</p>

@@ -23,6 +23,13 @@ export interface DomNodeSnapshot {
   markers: string[];
 }
 
+export interface RecordingWindowFrame {
+  frameId: string;
+  timestamp: number;
+  imageUrl: string;
+  sourceNodeId?: string;
+}
+
 export interface RecordingWindow {
   windowId: string;
   sessionId: string;
@@ -34,6 +41,7 @@ export interface RecordingWindow {
     selectorPreview: string;
   };
   domTree: DomNodeSnapshot;
+  frames: RecordingWindowFrame[];
   nodes: FlowNode[];
   edges: FlowEdge[];
 }
@@ -61,6 +69,7 @@ export function createEmptyRecordingWindow(input: {
       children: [],
       markers: [],
     },
+    frames: [],
     nodes: [],
     edges: [],
   };

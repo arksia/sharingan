@@ -65,6 +65,7 @@ function createRecordingWindow() {
         },
       ],
     },
+    frames: [],
     nodes: [
       {
         id: 'event-1',
@@ -478,7 +479,7 @@ describe('buildSessionViewModel', () => {
     expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
   });
 
-  it('defaults the flow timeline to visible changes from the recording window', () => {
+  it('builds a filmstrip review timeline with a single changes track', () => {
     const translator = createTranslator('en');
     const view = buildSessionViewModel(
       createSnapshot({
@@ -502,18 +503,13 @@ describe('buildSessionViewModel', () => {
       motionCount: '1',
       totalNodeCount: '5',
     });
-    expect(view.timeline.tracks.map((track) => track.id)).toEqual([
-      'events',
-      'async',
-      'changes',
-      'visible',
-    ]);
+    expect(view.timeline.trackLabel).toBe('Changes');
+    expect(view.timeline.frames).toHaveLength(4);
     expect(view.timeline.items.map((item) => item.id)).toEqual([
       'effect-2',
       'motion-1',
       'effect-1',
       'style-1',
-      'event-1',
     ]);
     expect(view.timeline.startTimeLabel).toBe('10:04:01.000');
     expect(view.timeline.endTimeLabel).toBe('10:04:02.000');
@@ -521,7 +517,7 @@ describe('buildSessionViewModel', () => {
     expect(view.domTree?.root.children).toHaveLength(3);
   });
 
-  it('shows the full causal flow when no visible effects were detected', () => {
+  it('falls back to structural change points when no visible change nodes were detected', () => {
     const translator = createTranslator('en');
     const view = buildSessionViewModel(
       createSnapshot({
@@ -540,12 +536,8 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect(view.timeline.items.map((item) => item.id)).toEqual([
-      'dom-change-1',
-      'task-1',
-      'event-1',
-    ]);
-    expect(view.timeline.items.every((item) => item.emphasis === 'secondary')).toBe(true);
+    expect(view.timeline.items.map((item) => item.id)).toEqual(['dom-change-1']);
+    expect(view.timeline.frames).toHaveLength(2);
   });
 
   it('filters the flow timeline by selected DOM node and keeps upstream causes', () => {
@@ -571,13 +563,8 @@ describe('buildSessionViewModel', () => {
     );
 
     expect(view.domTree?.selectedNodeId).toBe('node-panel');
-    expect(view.timeline.title).toBe('Selected Node');
-    expect(view.timeline.items.map((item) => item.id)).toEqual([
-      'motion-1',
-      'effect-1',
-      'style-1',
-      'event-1',
-    ]);
+    expect(view.timeline.title).toBe('Changes');
+    expect(view.timeline.items.map((item) => item.id)).toEqual(['motion-1', 'effect-1', 'style-1']);
   });
 
   it('builds value changes for motion items from their causal chain and highlights related dom nodes', () => {

@@ -30,6 +30,25 @@ export function DetailPane({
                 </div>
               ))}
             </div>
+            {detailPane.frameContext?.beforeLabel || detailPane.frameContext?.afterLabel ? (
+              <div className="detail-frame-block">
+                <span className="detail-cause-label">{translator.t('sessionView.detail.frameContext')}</span>
+                <div className="detail-pane-sections">
+                  {detailPane.frameContext.beforeLabel ? (
+                    <div className="detail-row">
+                      <span>{translator.t('sessionView.detail.frameBefore')}</span>
+                      <strong>{detailPane.frameContext.beforeLabel}</strong>
+                    </div>
+                  ) : null}
+                  {detailPane.frameContext.afterLabel ? (
+                    <div className="detail-row">
+                      <span>{translator.t('sessionView.detail.frameAfter')}</span>
+                      <strong>{detailPane.frameContext.afterLabel}</strong>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
             {directChanges.length > 0 ? (
               <div className="detail-change-block">
                 <span className="detail-cause-label">{translator.t('sessionView.detail.directChanges')}</span>
@@ -152,7 +171,7 @@ export function DetailPane({
             ) : null}
             {detailPane.causes.length > 0 ? (
               <div className="detail-cause-block">
-                <span className="detail-cause-label">{translator.t('sessionView.detail.causes')}</span>
+                <span className="detail-cause-label">{translator.t('sessionView.detail.triggerChain')}</span>
                 <div className="detail-cause-list">
                   {detailPane.causes.map((cause) => (
                     <span key={cause.id} className="detail-cause-chip">

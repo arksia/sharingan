@@ -90,6 +90,26 @@ describe('buildSessionDetailPane', () => {
           { id: 'style-1', summary: 'style:class-change:class' },
           { id: 'event-1', summary: 'click div.panel' },
         ],
+        frames: [
+          {
+            id: 'frame-start',
+            label: 'Start',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 0),
+            timestampLabel: '10:04:01.000',
+          },
+          {
+            id: 'frame-effect-1',
+            label: 'panel entered',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 80),
+            timestampLabel: '10:04:01.080',
+          },
+          {
+            id: 'frame-motion-1',
+            label: 'transition: margin-top',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 110),
+            timestampLabel: '10:04:01.110',
+          },
+        ],
         nodes,
         selectedFlowNodeId: 'style-1',
         targetLabels: new Map([['node-panel', 'div.panel']]),
@@ -98,6 +118,10 @@ describe('buildSessionDetailPane', () => {
     );
 
     expect(detailPane.title).toBe('style:class-change:class');
+    expect(detailPane.frameContext).toEqual({
+      beforeLabel: 'Start · 10:04:01.000',
+      afterLabel: 'panel entered · 10:04:01.080',
+    });
     expect(detailPane.changes).toEqual([
       {
         property: 'class',
@@ -115,6 +139,7 @@ describe('buildSessionDetailPane', () => {
         derivationLabel: 'Computed Style',
       },
     ]);
+    expect(detailPane.causes).toEqual([{ id: 'event-1', label: 'click div.panel' }]);
     expect(detailPane.derivedResults).toEqual([
       {
         kindLabel: 'Visible Effect',
