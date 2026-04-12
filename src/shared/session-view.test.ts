@@ -86,7 +86,17 @@ function createRecordingWindow() {
         attribution: 'direct',
         visibilityScore: 1,
         summary: 'opacity: 0 -> 1',
-        evidence: [],
+        evidence: [
+          {
+            kind: 'style-change',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 120),
+            targetNodeId: 'node-panel',
+            source: 'inline-style',
+            property: 'opacity',
+            oldValue: '0',
+            newValue: '1',
+          },
+        ],
       },
       {
         id: 'effect-1',
@@ -97,7 +107,26 @@ function createRecordingWindow() {
         attribution: 'direct',
         visibilityScore: 3,
         summary: 'panel became visible',
-        evidence: [],
+        evidence: [
+          {
+            kind: 'style-change',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 120),
+            targetNodeId: 'node-panel',
+            source: 'inline-style',
+            property: 'opacity',
+            oldValue: '0',
+            newValue: '1',
+          },
+          {
+            kind: 'computed-style',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 150),
+            targetNodeId: 'node-panel',
+            source: 'inline-style',
+            property: 'opacity',
+            beforeValue: '0',
+            afterValue: '1',
+          },
+        ],
       },
       {
         id: 'motion-1',
@@ -205,6 +234,115 @@ function createEventOnlyRecordingWindow() {
       {
         sourceId: 'task-1',
         targetId: 'dom-change-1',
+        kind: 'causal',
+      },
+    ],
+  } as NonNullable<SessionStatusSnapshot['recordingWindow']>;
+}
+
+function createClassChangeRecordingWindow() {
+  const recordingWindow = createRecordingWindow();
+
+  return {
+    ...recordingWindow,
+    nodes: [
+      {
+        id: 'event-1',
+        kind: 'event',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 0),
+        targetNodeId: 'node-panel',
+        causeIds: [],
+        attribution: 'direct',
+        visibilityScore: 0,
+        summary: 'click div.panel',
+        evidence: [],
+      },
+      {
+        id: 'style-1',
+        kind: 'style-change',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 40),
+        targetNodeId: 'node-panel',
+        causeIds: ['event-1'],
+        attribution: 'direct',
+        visibilityScore: 1,
+        summary: 'style:class-change:class',
+        evidence: [
+          {
+            kind: 'style-change',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 40),
+            targetNodeId: 'node-panel',
+            source: 'class-change',
+            property: 'class',
+            oldValue: 'panel base',
+            newValue: 'panel base is-open is-focused',
+          },
+        ],
+      },
+      {
+        id: 'effect-1',
+        kind: 'effect',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 80),
+        targetNodeId: 'node-panel',
+        causeIds: ['style-1'],
+        attribution: 'direct',
+        visibilityScore: 3,
+        summary: 'panel entered',
+        evidence: [
+          {
+            kind: 'computed-style',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 70),
+            targetNodeId: 'node-panel',
+            source: 'class-change',
+            property: 'margin-top',
+            beforeValue: '0px',
+            afterValue: '12px',
+          },
+          {
+            kind: 'computed-style',
+            timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 70),
+            targetNodeId: 'node-panel',
+            source: 'class-change',
+            property: 'transform',
+            beforeValue: 'none',
+            afterValue: 'translateY(8px)',
+          },
+        ],
+      },
+      {
+        id: 'motion-1',
+        kind: 'motion',
+        timestamp: Date.UTC(2024, 0, 1, 10, 4, 1, 110),
+        targetNodeId: 'node-panel',
+        causeIds: ['effect-1'],
+        attribution: 'direct',
+        visibilityScore: 3,
+        summary: 'transition: margin-top, transform',
+        evidence: [
+          {
+            kind: 'motion',
+            motionType: 'transition',
+            properties: ['margin-top', 'transform'],
+            durations: ['200ms', '200ms'],
+            delays: ['0s', '0s'],
+            timingFunctions: ['ease', 'ease'],
+          },
+        ],
+      },
+    ],
+    edges: [
+      {
+        sourceId: 'event-1',
+        targetId: 'style-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'style-1',
+        targetId: 'effect-1',
+        kind: 'causal',
+      },
+      {
+        sourceId: 'effect-1',
+        targetId: 'motion-1',
         kind: 'causal',
       },
     ],
@@ -345,12 +483,26 @@ describe('buildSessionViewModel', () => {
       motionCount: '1',
       totalNodeCount: '5',
     });
-    expect(view.filters.visibleOnly).toBe(true);
-    expect(view.timeline.items.map((item) => item.id)).toEqual(['effect-2', 'motion-1', 'effect-1']);
+    expect(view.timeline.tracks.map((track) => track.id)).toEqual([
+      'events',
+      'async',
+      'changes',
+      'visible',
+    ]);
+    expect(view.timeline.items.map((item) => item.id)).toEqual([
+      'effect-2',
+      'motion-1',
+      'effect-1',
+      'style-1',
+      'event-1',
+    ]);
+    expect(view.timeline.startTimeLabel).toBe('10:04:01.000');
+    expect(view.timeline.endTimeLabel).toBe('10:04:02.000');
     expect(view.domTree?.root.label).toBe('section#app');
+    expect(view.domTree?.root.children).toHaveLength(3);
   });
 
-  it('falls back to the full flow when no visible effects were detected', () => {
+  it('shows the full causal flow when no visible effects were detected', () => {
     const translator = createTranslator('en');
     const view = buildSessionViewModel(
       createSnapshot({
@@ -369,7 +521,6 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect(view.filters.visibleOnly).toBe(true);
     expect(view.timeline.items.map((item) => item.id)).toEqual([
       'dom-change-1',
       'task-1',
@@ -410,7 +561,7 @@ describe('buildSessionViewModel', () => {
     ]);
   });
 
-  it('builds motion details for the active timeline item', () => {
+  it('builds value changes for motion items from their causal chain and highlights related dom nodes', () => {
     const translator = createTranslator('en');
     const view = buildSessionViewModel(
       createSnapshot({
@@ -428,20 +579,23 @@ describe('buildSessionViewModel', () => {
       }),
       translator,
       {
-        selectedNodeId: 'node-panel',
         selectedFlowNodeId: 'motion-1',
       }
     );
 
     expect(view.detailPane.title).toBe('transition: opacity, height');
-    expect(view.detailPane.sections).toEqual(
+    expect(view.detailPane.changes).toEqual(
       expect.arrayContaining([
-        { label: 'Motion Type', value: 'transition' },
-        { label: 'Properties', value: 'opacity, height' },
-        { label: 'Durations', value: '200ms, 200ms' },
-        { label: 'Timing', value: 'ease' },
+        expect.objectContaining({
+          property: 'opacity',
+          before: '0',
+          after: '1',
+          source: 'inline-style',
+        }),
       ])
     );
+    const panelNode = view.domTree?.root.children.find((node) => node.nodeId === 'node-panel');
+    expect(panelNode?.markers).toEqual(expect.arrayContaining(['active-target', 'changed']));
   });
 
   it('shows recording-window empty states when no window is available', () => {
@@ -464,5 +618,65 @@ describe('buildSessionViewModel', () => {
     expect(view.domTree).toBeNull();
     expect(view.timeline.emptyLabel).toBe('The recording window has not been created yet.');
     expect(view.detailPane.emptyLabel).toBe('Select a timeline item to inspect it.');
+  });
+
+  it('compresses class changes into added and removed tokens', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-5',
+          tabId: 10,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createClassChangeRecordingWindow(),
+      }),
+      translator,
+      {
+        selectedFlowNodeId: 'style-1',
+      }
+    );
+
+    expect(view.detailPane.changes).toEqual([
+      {
+        property: 'class',
+        before: '',
+        after: '',
+        source: 'class-change',
+        addedTokens: ['is-focused', 'is-open'],
+        removedTokens: [],
+      },
+      {
+        property: 'margin-top',
+        before: '0px',
+        after: '12px',
+        source: 'class-change',
+        derivationLabel: 'Computed Style',
+      },
+      {
+        property: 'transform',
+        before: 'none',
+        after: 'translateY(8px)',
+        source: 'class-change',
+        derivationLabel: 'Computed Style',
+      },
+    ]);
+    expect(view.detailPane.derivedResults).toEqual([
+      {
+        kindLabel: 'Visible Effect',
+        summary: 'panel entered',
+        derivationLabel: 'Derived From Class Change',
+      },
+      {
+        kindLabel: 'Motion',
+        summary: 'transition: margin-top, transform',
+        derivationLabel: 'Derived From Class Change',
+      },
+    ]);
   });
 });

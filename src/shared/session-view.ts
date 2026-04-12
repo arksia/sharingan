@@ -1,15 +1,17 @@
+import { createTranslator, formatPhaseLabel, type UiTranslator } from './i18n';
 import {
-  createTranslator,
-  formatPhaseLabel,
-  type UiTranslator,
-} from './i18n';
-import type {
-  DomNodeSnapshot,
-  FlowNode,
-  SessionStatusSnapshot,
-} from './types';
+  buildSessionDetailPane,
+  type SessionDetailPaneViewModel,
+} from './session-detail-view';
+import type { DomNodeSnapshot, FlowNode, SessionStatusSnapshot } from './types';
 
 export type SessionTone = 'muted' | 'pending' | 'positive';
+export type SessionTimelineTrackId = 'events' | 'async' | 'changes' | 'visible';
+export type SessionDomMarkerKind =
+  | 'selected-root'
+  | 'active-target'
+  | 'related-target'
+  | 'changed';
 
 export interface SessionViewOptions {
   selectedNodeId?: string;
@@ -29,7 +31,7 @@ export interface SessionWindowSummary {
 export interface SessionDomTreeNode {
   nodeId: string;
   label: string;
-  markers: string[];
+  markers: SessionDomMarkerKind[];
   selected: boolean;
   children: SessionDomTreeNode[];
 }
@@ -45,29 +47,38 @@ export interface SessionTimelineItem {
   kindLabel: string;
   summary: string;
   timestampLabel: string;
+  timestamp: number;
+  trackId: SessionTimelineTrackId;
   targetNodeId?: string;
   targetLabel?: string;
   emphasis: 'primary' | 'secondary';
   selected: boolean;
+  positionPercent: number;
+}
+
+export interface SessionTimelineTrackViewModel {
+  id: SessionTimelineTrackId;
+  label: string;
+  items: SessionTimelineItem[];
 }
 
 export interface SessionTimelineViewModel {
   title: string;
   items: SessionTimelineItem[];
+  tracks: SessionTimelineTrackViewModel[];
+  startTimeLabel?: string;
+  endTimeLabel?: string;
+  durationLabel?: string;
   emptyLabel: string;
 }
 
-export interface SessionDetailSection {
-  label: string;
-  value: string;
-}
-
-export interface SessionDetailPaneViewModel {
-  title: string;
-  sections: SessionDetailSection[];
-  causeIds: string[];
-  emptyLabel?: string;
-}
+export type {
+  SessionDetailCause,
+  SessionDetailChange,
+  SessionDetailDerivedResult,
+  SessionDetailPaneViewModel,
+  SessionDetailSection,
+} from './session-detail-view';
 
 export interface SessionFilterViewModel {
   visibleOnly: boolean;
@@ -106,14 +117,17 @@ function formatScopeLabel(
     return translator.t('session.scope.targetRootOnly');
   }
 
-  const shadowRootCount = observedRootCount - 1;
   return translator.t('session.scope.targetAndShadowRoots', {
-    count: shadowRootCount,
+    count: observedRootCount - 1,
   });
 }
 
 function formatTimeLabel(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(11, 23);
+}
+
+function formatDurationLabel(start: number, end: number): string {
+  return `${((end - start) / 1000).toFixed(3)}s`;
 }
 
 function formatFlowKind(kind: FlowNode['kind'], translator: UiTranslator): string {
@@ -133,22 +147,6 @@ function formatFlowKind(kind: FlowNode['kind'], translator: UiTranslator): strin
   }
 }
 
-function formatNodeAttribution(
-  attribution: FlowNode['attribution'] | undefined,
-  translator: UiTranslator
-): string {
-  switch (attribution) {
-    case 'direct':
-      return translator.t('sessionView.attribution.direct');
-    case 'inferred':
-      return translator.t('sessionView.attribution.inferred');
-    case 'unresolved':
-      return translator.t('sessionView.attribution.unresolved');
-    default:
-      return translator.t('sessionView.attribution.unknown');
-  }
-}
-
 function buildDomLabelIndex(root: DomNodeSnapshot | undefined): Map<string, string> {
   const labels = new Map<string, string>();
   if (!root) {
@@ -159,25 +157,16 @@ function buildDomLabelIndex(root: DomNodeSnapshot | undefined): Map<string, stri
   while (stack.length > 0) {
     const current = stack.pop()!;
     labels.set(current.nodeId, current.label);
-    for (const child of current.children) {
+    current.children.forEach((child) => {
       stack.push(child);
-    }
+    });
   }
 
   return labels;
 }
 
-function mapDomTreeNode(
-  node: DomNodeSnapshot,
-  selectedNodeId: string | undefined
-): SessionDomTreeNode {
-  return {
-    nodeId: node.nodeId,
-    label: node.label,
-    markers: node.markers.slice(),
-    selected: node.nodeId === selectedNodeId,
-    children: node.children.map((child) => mapDomTreeNode(child, selectedNodeId)),
-  };
+function buildFlowNodeIndex(nodes: FlowNode[]): Map<string, FlowNode> {
+  return new Map(nodes.map((node) => [node.id, node]));
 }
 
 function collectAncestorNodeIds(nodes: FlowNode[], initialNodeIds: string[]): Set<string> {
@@ -185,27 +174,87 @@ function collectAncestorNodeIds(nodes: FlowNode[], initialNodeIds: string[]): Se
   const collected = new Set(initialNodeIds);
   const causeIndex = new Map<string, string[]>();
 
-  for (const node of nodes) {
+  nodes.forEach((node) => {
     causeIndex.set(node.id, node.causeIds ?? []);
-  }
+  });
 
   while (pending.length > 0) {
     const currentId = pending.pop()!;
-    for (const causeId of causeIndex.get(currentId) ?? []) {
+    (causeIndex.get(currentId) ?? []).forEach((causeId) => {
       if (collected.has(causeId)) {
-        continue;
+        return;
       }
 
       collected.add(causeId);
       pending.push(causeId);
-    }
+    });
   }
 
   return collected;
 }
 
-function shouldHighlightTimelineNode(node: FlowNode, includeMotion: boolean): boolean {
-  return node.kind === 'effect' || (includeMotion && node.kind === 'motion');
+function collectRelatedTargetNodeIds(activeNode: FlowNode | null, nodesById: Map<string, FlowNode>): Set<string> {
+  const relatedTargetNodeIds = new Set<string>();
+  if (!activeNode) {
+    return relatedTargetNodeIds;
+  }
+
+  const pending = [activeNode.id];
+  const visited = new Set<string>();
+  while (pending.length > 0) {
+    const currentId = pending.pop()!;
+    if (visited.has(currentId)) {
+      continue;
+    }
+
+    visited.add(currentId);
+    const node = nodesById.get(currentId);
+    if (!node) {
+      continue;
+    }
+
+    if (node.targetNodeId) {
+      relatedTargetNodeIds.add(node.targetNodeId);
+    }
+
+    (node.causeIds ?? []).forEach((causeId) => {
+      pending.push(causeId);
+    });
+  }
+
+  return relatedTargetNodeIds;
+}
+
+function shouldHighlightTimelineNode(node: FlowNode): boolean {
+  return node.kind === 'effect' || node.kind === 'motion' || node.kind === 'style-change';
+}
+
+function getTrackId(kind: FlowNode['kind']): SessionTimelineTrackId {
+  switch (kind) {
+    case 'event':
+      return 'events';
+    case 'task':
+      return 'async';
+    case 'dom-change':
+    case 'style-change':
+      return 'changes';
+    case 'effect':
+    case 'motion':
+      return 'visible';
+  }
+}
+
+function getTrackLabel(trackId: SessionTimelineTrackId, translator: UiTranslator): string {
+  switch (trackId) {
+    case 'events':
+      return translator.t('sessionView.timeline.track.events');
+    case 'async':
+      return translator.t('sessionView.timeline.track.async');
+    case 'changes':
+      return translator.t('sessionView.timeline.track.changes');
+    case 'visible':
+      return translator.t('sessionView.timeline.track.visible');
+  }
 }
 
 function buildTimelineItems({
@@ -219,10 +268,7 @@ function buildTimelineItems({
   targetLabels: Map<string, string>;
   options: SessionFilterViewModel & { selectedFlowNodeId?: string };
 }): SessionTimelineItem[] {
-  const sortedNodes = nodes.slice().sort((left, right) => right.timestamp - left.timestamp);
-  const visibleOnly = options.selectedNodeId ? false : options.visibleOnly;
-
-  let includedNodes = sortedNodes.filter((node) => {
+  let includedNodes = nodes.slice().filter((node) => {
     if (!options.includeMotion && node.kind === 'motion') {
       return false;
     }
@@ -242,162 +288,89 @@ function buildTimelineItems({
         .map((node) => node.id)
     );
     includedNodes = includedNodes.filter((node) => selectedNodeIds.has(node.id));
-  } else if (visibleOnly) {
-    const highlightedNodes = includedNodes.filter((node) =>
-      shouldHighlightTimelineNode(node, options.includeMotion)
-    );
-    includedNodes = highlightedNodes.length > 0 ? highlightedNodes : includedNodes;
   }
 
-  return includedNodes.map((node) => ({
-    id: node.id,
-    kind: node.kind,
-    kindLabel: formatFlowKind(node.kind, translator),
-    summary: node.summary ?? formatFlowKind(node.kind, translator),
-    timestampLabel: formatTimeLabel(node.timestamp),
-    targetNodeId: node.targetNodeId,
-    targetLabel: node.targetNodeId ? targetLabels.get(node.targetNodeId) : undefined,
-    emphasis: shouldHighlightTimelineNode(node, options.includeMotion) ? 'primary' : 'secondary',
-    selected: node.id === options.selectedFlowNodeId,
+  if (includedNodes.length === 0) {
+    return [];
+  }
+
+  const sortedAsc = includedNodes.slice().sort((left, right) => left.timestamp - right.timestamp);
+  const start = sortedAsc[0]!.timestamp;
+  const end = sortedAsc[sortedAsc.length - 1]!.timestamp;
+  const range = Math.max(end - start, 1);
+  const selectedId = options.selectedFlowNodeId ?? null;
+
+  return sortedAsc
+    .map((node) => ({
+      id: node.id,
+      kind: node.kind,
+      kindLabel: formatFlowKind(node.kind, translator),
+      summary: node.summary ?? formatFlowKind(node.kind, translator),
+      timestampLabel: formatTimeLabel(node.timestamp),
+      timestamp: node.timestamp,
+      trackId: getTrackId(node.kind),
+      targetNodeId: node.targetNodeId,
+      targetLabel: node.targetNodeId ? targetLabels.get(node.targetNodeId) : undefined,
+      emphasis: shouldHighlightTimelineNode(node) ? ('primary' as const) : ('secondary' as const),
+      selected: node.id === selectedId,
+      positionPercent: ((node.timestamp - start) / range) * 100,
+    }))
+    .sort((left, right) => right.timestamp - left.timestamp);
+}
+
+function buildTimelineTracks(
+  items: SessionTimelineItem[],
+  translator: UiTranslator
+): SessionTimelineTrackViewModel[] {
+  const orderedTrackIds: SessionTimelineTrackId[] = ['events', 'async', 'changes', 'visible'];
+
+  return orderedTrackIds.map((trackId) => ({
+    id: trackId,
+    label: getTrackLabel(trackId, translator),
+    items: items
+      .filter((item) => item.trackId === trackId)
+      .slice()
+      .sort((left, right) => left.timestamp - right.timestamp),
   }));
 }
 
-function readMotionEvidence(node: FlowNode): {
-  motionType?: string;
-  properties?: string[];
-  durations?: string[];
-  delays?: string[];
-  timingFunctions?: string[];
-} | null {
-  const entries = Array.isArray(node.evidence) ? node.evidence : [];
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') {
-      continue;
-    }
-
-    const candidate = entry as {
-      kind?: unknown;
-      motionType?: unknown;
-      properties?: unknown;
-      durations?: unknown;
-      delays?: unknown;
-      timingFunctions?: unknown;
-    };
-    if (candidate.kind !== 'motion') {
-      continue;
-    }
-
-    return {
-      motionType: typeof candidate.motionType === 'string' ? candidate.motionType : undefined,
-      properties: Array.isArray(candidate.properties)
-        ? candidate.properties.filter((value): value is string => typeof value === 'string')
-        : undefined,
-      durations: Array.isArray(candidate.durations)
-        ? candidate.durations.filter((value): value is string => typeof value === 'string')
-        : undefined,
-      delays: Array.isArray(candidate.delays)
-        ? candidate.delays.filter((value): value is string => typeof value === 'string')
-        : undefined,
-      timingFunctions: Array.isArray(candidate.timingFunctions)
-        ? candidate.timingFunctions.filter((value): value is string => typeof value === 'string')
-        : undefined,
-    };
+function mapDomTreeNode(
+  node: DomNodeSnapshot,
+  rootNodeId: string,
+  selectedNodeId: string | undefined,
+  activeTargetNodeId: string | undefined,
+  relatedTargetNodeIds: Set<string>,
+  changedNodeIds: Set<string>
+): SessionDomTreeNode {
+  const markers: SessionDomMarkerKind[] = [];
+  if (node.nodeId === rootNodeId) {
+    markers.push('selected-root');
   }
-
-  return null;
-}
-
-function buildDetailPane({
-  timelineItems,
-  nodes,
-  selectedFlowNodeId,
-  targetLabels,
-  translator,
-}: {
-  timelineItems: SessionTimelineItem[];
-  nodes: FlowNode[];
-  selectedFlowNodeId?: string;
-  targetLabels: Map<string, string>;
-  translator: UiTranslator;
-}): SessionDetailPaneViewModel {
-  const activeItem =
-    (selectedFlowNodeId
-      ? timelineItems.find((item) => item.id === selectedFlowNodeId)
-      : undefined) ?? timelineItems[0];
-
-  if (!activeItem) {
-    return {
-      title: translator.t('sessionView.detail.title'),
-      sections: [],
-      causeIds: [],
-      emptyLabel: translator.t('sessionView.detail.empty'),
-    };
+  if (changedNodeIds.has(node.nodeId)) {
+    markers.push('changed');
   }
-
-  const activeNode = nodes.find((node) => node.id === activeItem.id) ?? null;
-  if (!activeNode) {
-    return {
-      title: translator.t('sessionView.detail.title'),
-      sections: [],
-      causeIds: [],
-      emptyLabel: translator.t('sessionView.detail.empty'),
-    };
+  if (relatedTargetNodeIds.has(node.nodeId)) {
+    markers.push('related-target');
   }
-
-  const sections: SessionDetailSection[] = [
-    {
-      label: translator.t('sessionView.detail.kind'),
-      value: formatFlowKind(activeNode.kind, translator),
-    },
-    {
-      label: translator.t('sessionView.detail.attribution'),
-      value: formatNodeAttribution(activeNode.attribution, translator),
-    },
-  ];
-
-  if (activeNode.targetNodeId) {
-    sections.push({
-      label: translator.t('sessionView.detail.target'),
-      value: targetLabels.get(activeNode.targetNodeId) ?? activeNode.targetNodeId,
-    });
-  }
-
-  const motionEvidence = readMotionEvidence(activeNode);
-  if (motionEvidence?.motionType) {
-    sections.push({
-      label: translator.t('sessionView.detail.motionType'),
-      value: motionEvidence.motionType,
-    });
-  }
-  if (motionEvidence?.properties?.length) {
-    sections.push({
-      label: translator.t('sessionView.detail.properties'),
-      value: motionEvidence.properties.join(', '),
-    });
-  }
-  if (motionEvidence?.durations?.length) {
-    sections.push({
-      label: translator.t('sessionView.detail.durations'),
-      value: motionEvidence.durations.join(', '),
-    });
-  }
-  if (motionEvidence?.delays?.length) {
-    sections.push({
-      label: translator.t('sessionView.detail.delays'),
-      value: motionEvidence.delays.join(', '),
-    });
-  }
-  if (motionEvidence?.timingFunctions?.length) {
-    sections.push({
-      label: translator.t('sessionView.detail.timing'),
-      value: motionEvidence.timingFunctions.join(', '),
-    });
+  if (activeTargetNodeId === node.nodeId) {
+    markers.push('active-target');
   }
 
   return {
-    title: activeNode.summary ?? activeItem.summary,
-    sections,
-    causeIds: activeNode.causeIds ?? [],
+    nodeId: node.nodeId,
+    label: node.label,
+    markers,
+    selected: node.nodeId === selectedNodeId,
+    children: node.children.map((child) =>
+      mapDomTreeNode(
+        child,
+        rootNodeId,
+        selectedNodeId,
+        activeTargetNodeId,
+        relatedTargetNodeIds,
+        changedNodeIds
+      )
+    ),
   };
 }
 
@@ -409,7 +382,7 @@ export function buildSessionViewModel(
   const { session, recorder } = snapshot;
   const recordingWindow = snapshot.recordingWindow ?? null;
   const filters: SessionFilterViewModel = {
-    visibleOnly: options.visibleOnly ?? true,
+    visibleOnly: options.visibleOnly ?? false,
     includeAsync: options.includeAsync ?? true,
     includeMotion: options.includeMotion ?? true,
     selectedNodeId: options.selectedNodeId,
@@ -427,15 +400,31 @@ export function buildSessionViewModel(
         },
       })
     : [];
-  const detailPane = buildDetailPane({
-    timelineItems,
-    nodes: recordingWindow?.nodes ?? [],
-    selectedFlowNodeId: options.selectedFlowNodeId,
-    targetLabels,
-    translator,
-  });
+  const timelineTracks = buildTimelineTracks(timelineItems, translator);
+  const nodesById = buildFlowNodeIndex(recordingWindow?.nodes ?? []);
+  const activeTimelineItem =
+    (options.selectedFlowNodeId
+      ? timelineItems.find((item) => item.id === options.selectedFlowNodeId)
+      : undefined) ?? timelineItems[0];
+  const activeFlowNode = activeTimelineItem ? nodesById.get(activeTimelineItem.id) ?? null : null;
+  const relatedTargetNodeIds = collectRelatedTargetNodeIds(activeFlowNode, nodesById);
+  const changedNodeIds = new Set(
+    (recordingWindow?.nodes ?? [])
+      .filter((node) => node.targetNodeId && node.kind !== 'event' && node.kind !== 'task')
+      .map((node) => node.targetNodeId!)
+  );
+  const detailPane = buildSessionDetailPane(
+    {
+      timelineItems,
+      nodes: recordingWindow?.nodes ?? [],
+      selectedFlowNodeId: options.selectedFlowNodeId,
+      targetLabels,
+    },
+    translator
+  );
   const hasSelection = Boolean(session?.targetRootLabel);
   const rootEventCount = recorder.rootEventCount ?? 0;
+  const ascendingTimelineItems = timelineItems.slice().sort((left, right) => left.timestamp - right.timestamp);
 
   let stageLabel = translator.t('session.stage.idle');
   let stageTone: SessionTone = 'muted';
@@ -497,17 +486,39 @@ export function buildSessionViewModel(
       ),
       totalNodeCount: String((recordingWindow?.nodes ?? []).length),
     },
-    domTree: recordingWindow
-      ? {
-          root: mapDomTreeNode(recordingWindow.domTree, filters.selectedNodeId),
-          selectedNodeId: filters.selectedNodeId,
-        }
-      : null,
+    domTree:
+      recordingWindow?.domTree
+        ? {
+            root: mapDomTreeNode(
+              recordingWindow.domTree,
+              recordingWindow.scope.rootNodeId,
+              filters.selectedNodeId,
+              activeFlowNode?.targetNodeId,
+              relatedTargetNodeIds,
+              changedNodeIds
+            ),
+            selectedNodeId: filters.selectedNodeId,
+          }
+        : null,
     timeline: {
       title: filters.selectedNodeId
         ? translator.t('sessionView.timeline.nodeChanges')
-        : translator.t('sessionView.timeline.visibleChanges'),
+        : translator.t('sessionView.timeline.causalFlow'),
       items: timelineItems,
+      tracks: timelineTracks,
+      startTimeLabel: ascendingTimelineItems[0]
+        ? formatTimeLabel(ascendingTimelineItems[0].timestamp)
+        : undefined,
+      endTimeLabel: ascendingTimelineItems[ascendingTimelineItems.length - 1]
+        ? formatTimeLabel(ascendingTimelineItems[ascendingTimelineItems.length - 1]!.timestamp)
+        : undefined,
+      durationLabel:
+        ascendingTimelineItems.length > 1
+          ? formatDurationLabel(
+              ascendingTimelineItems[0]!.timestamp,
+              ascendingTimelineItems[ascendingTimelineItems.length - 1]!.timestamp
+            )
+          : undefined,
       emptyLabel: recordingWindow
         ? translator.t('sessionView.timeline.empty.noValuableChanges')
         : translator.t('sessionView.timeline.empty.noRecordingWindow'),

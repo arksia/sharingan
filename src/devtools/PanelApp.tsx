@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react';
 import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
 import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
-import { buildSessionViewModel, type SessionFilterViewModel } from '@/shared/session-view';
+import { buildSessionViewModel } from '@/shared/session-view';
 import type { SessionStatusSnapshot } from '@/shared/types';
 import { DomTreePanel } from './components/dom-tree/DomTreePanel';
 import { DetailPane } from './components/detail-pane/DetailPane';
-import { FlowFilters } from './components/filters/FlowFilters';
 import { FlowTimelinePanel } from './components/flow-timeline/FlowTimelinePanel';
 
 const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
@@ -34,11 +33,6 @@ const EMPTY_SNAPSHOT: SessionStatusSnapshot = {
 
 export default function PanelApp() {
   const [snapshot, setSnapshot] = useState<SessionStatusSnapshot>(EMPTY_SNAPSHOT);
-  const [filters, setFilters] = useState<Pick<SessionFilterViewModel, 'visibleOnly' | 'includeAsync' | 'includeMotion'>>({
-    visibleOnly: true,
-    includeAsync: true,
-    includeMotion: true,
-  });
   const [selectedNodeId, setSelectedNodeId] = useState<string | undefined>(undefined);
   const [selectedFlowNodeId, setSelectedFlowNodeId] = useState<string | undefined>(undefined);
   const translator = createTranslator();
@@ -64,7 +58,6 @@ export default function PanelApp() {
   }, []);
 
   const view = buildSessionViewModel(snapshot, translator, {
-    ...filters,
     selectedNodeId,
     selectedFlowNodeId,
   });
@@ -76,34 +69,44 @@ export default function PanelApp() {
           <p className="eyebrow">{translator.t('brand.name')}</p>
           <h1>{translator.t('panel.title')}</h1>
           <p className="workspace-subtitle">{view.stageDescription}</p>
+          <div className="workspace-header-meta" data-header-meta>
+            <div className="workspace-header-meta-group">
+              <span className="workspace-header-meta-label">{translator.t('popup.card.targetRoot')}</span>
+              <strong className="workspace-header-meta-value">{view.targetLabel}</strong>
+              <code className="workspace-header-meta-code">{view.selectorPreview}</code>
+            </div>
+            <div className="workspace-header-meta-group workspace-header-meta-stats">
+              <span className="workspace-header-meta-stat">
+                <span className="workspace-header-meta-label">
+                  {translator.t('sessionView.window.visibleEffects')}
+                </span>
+                <strong className="workspace-header-meta-value">{view.windowSummary.visibleEffectCount}</strong>
+              </span>
+              <span className="workspace-header-meta-stat">
+                <span className="workspace-header-meta-label">{translator.t('sessionView.window.motions')}</span>
+                <strong className="workspace-header-meta-value">{view.windowSummary.motionCount}</strong>
+              </span>
+              <span className="workspace-header-meta-stat">
+                <span className="workspace-header-meta-label">{translator.t('sessionView.window.totalNodes')}</span>
+                <strong className="workspace-header-meta-value">{view.windowSummary.totalNodeCount}</strong>
+              </span>
+            </div>
+          </div>
         </div>
         <div className="workspace-status-strip">
-          <span className="status-pill">{view.phaseLabel}</span>
           <span className={`status-pill status-${view.stageTone}`}>{view.stageLabel}</span>
+          <span className="status-pill">{view.phaseLabel}</span>
         </div>
       </header>
 
-      <section className="workspace-summary-strip">
-        <article className="summary-card summary-card-root">
-          <span>{translator.t('popup.card.targetRoot')}</span>
-          <strong>{view.targetLabel}</strong>
-          <code>{view.selectorPreview}</code>
-        </article>
-        <article className="summary-card">
-          <span>{translator.t('sessionView.window.visibleEffects')}</span>
-          <strong>{view.windowSummary.visibleEffectCount}</strong>
-        </article>
-        <article className="summary-card">
-          <span>{translator.t('sessionView.window.motions')}</span>
-          <strong>{view.windowSummary.motionCount}</strong>
-        </article>
-        <article className="summary-card">
-          <span>{translator.t('sessionView.window.totalNodes')}</span>
-          <strong>{view.windowSummary.totalNodeCount}</strong>
-        </article>
-      </section>
+      <FlowTimelinePanel
+        timeline={view.timeline}
+        onSelectItem={(itemId) => {
+          setSelectedFlowNodeId(itemId);
+        }}
+      />
 
-      <main className="workspace-grid">
+      <main className="workspace-grid workspace-grid-bottom">
         <DomTreePanel
           domTree={view.domTree}
           translator={translator}
@@ -112,28 +115,6 @@ export default function PanelApp() {
             setSelectedFlowNodeId(undefined);
           }}
         />
-
-        <section className="workspace-column workspace-column-main">
-          <div className="workspace-column-header">
-            <h2>{view.timeline.title}</h2>
-            <span className="workspace-column-meta">{view.sessionStatusLabel}</span>
-          </div>
-          <FlowFilters
-            filters={view.filters}
-            translator={translator}
-            onChange={(next) => {
-              setFilters((current) => ({ ...current, ...next }));
-              setSelectedFlowNodeId(undefined);
-            }}
-          />
-          <FlowTimelinePanel
-            timeline={view.timeline}
-            onSelectItem={(itemId) => {
-              setSelectedFlowNodeId(itemId);
-            }}
-          />
-        </section>
-
         <DetailPane detailPane={view.detailPane} translator={translator} />
       </main>
     </div>

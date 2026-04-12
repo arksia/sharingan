@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRecordingWindowStore, type RecordingWindowStoreAdapter } from './recording-window-store';
-import type { FlowEdge, FlowNode } from './types';
+import type { DomNodeSnapshot, FlowEdge, FlowNode } from './types';
 
 class MemoryAdapter implements RecordingWindowStoreAdapter {
   private readonly data = new Map<string, unknown>();
@@ -19,6 +19,26 @@ class MemoryAdapter implements RecordingWindowStoreAdapter {
 }
 
 describe('createRecordingWindowStore', () => {
+  const domTree: DomNodeSnapshot = {
+    nodeId: 'node-1',
+    label: 'section#app',
+    markers: [],
+    children: [
+      {
+        nodeId: 'node-2',
+        label: 'button#save',
+        markers: [],
+        children: [],
+      },
+      {
+        nodeId: 'node-3',
+        label: 'div.panel',
+        markers: [],
+        children: [],
+      },
+    ],
+  };
+
   it('starts a recording window when the root is selected', async () => {
     const adapter = new MemoryAdapter();
     let id = 0;
@@ -87,6 +107,28 @@ describe('createRecordingWindowStore', () => {
     const current = await store.getCurrentWindow();
     expect(current?.nodes).toEqual(nodes);
     expect(current?.edges).toEqual(edges);
+  });
+
+  it('updates the recording window dom tree when a new snapshot is provided', async () => {
+    const adapter = new MemoryAdapter();
+    let id = 0;
+    const store = createRecordingWindowStore({
+      adapter,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const window = await store.beginWindow({
+      sessionId: 'session-1',
+      rootNodeId: 'node-1',
+      rootLabel: 'section#app',
+      selectorPreview: 'body > section#app',
+      startedAt: 100,
+    });
+
+    await store.appendNodes(window.windowId, [], [], domTree);
+
+    const current = await store.getCurrentWindow();
+    expect(current?.domTree).toEqual(domTree);
   });
 
   it('marks the active recording window as finished', async () => {

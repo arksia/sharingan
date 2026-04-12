@@ -30,7 +30,12 @@ describe('i18n', () => {
     expect(zhTranslator.t('sessionView.window.title')).toBe('录制窗口');
     expect(zhTranslator.t('sessionView.timeline.empty.noValuableChanges')).toBe('还没有高价值变化');
     expect(zhTranslator.t('sessionView.detail.motionType')).toBe('运动类型');
-    expect(enTranslator.t('sessionView.timeline.visibleChanges')).toBe('Visible Changes');
+    expect(zhTranslator.t('sessionView.detail.directChanges')).toBe('直接变化');
+    expect(zhTranslator.t('sessionView.detail.derivedChanges')).toBe('派生变化');
+    expect(zhTranslator.t('sessionView.detail.derivedResults')).toBe('派生结果');
+    expect(enTranslator.t('sessionView.timeline.causalFlow')).toBe('Causal Timeline');
     expect(enTranslator.t('sessionView.filter.selectedNode')).toBe('Selected Node');
+    expect(enTranslator.t('sessionView.detail.directChanges')).toBe('Direct Changes');
+    expect(enTranslator.t('sessionView.detail.derived.computedStyle')).toBe('Computed Style');
   });
 });

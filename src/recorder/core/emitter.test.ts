@@ -50,7 +50,12 @@ describe('createRecorderEmitter', () => {
         targetId: 'task-1',
         kind: 'causal',
       },
-    ]);
+    ], {
+      nodeId: 'node-1',
+      label: 'section#app',
+      markers: [],
+      children: [],
+    });
 
     expect(targetWindow.postMessage).toHaveBeenCalledWith(
       {
@@ -58,6 +63,10 @@ describe('createRecorderEmitter', () => {
         type: 'RECORDER_WINDOW_UPDATE',
         payload: {
           activationToken: 'activation-1',
+          domTree: expect.objectContaining({
+            nodeId: 'node-1',
+            label: 'section#app',
+          }),
           nodes: [
             expect.objectContaining({
               id: 'event-1',

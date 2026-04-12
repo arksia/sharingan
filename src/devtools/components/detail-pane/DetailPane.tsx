@@ -8,6 +8,9 @@ export function DetailPane({
   detailPane: SessionDetailPaneViewModel;
   translator: UiTranslator;
 }) {
+  const directChanges = detailPane.changes.filter((change) => !change.derivationLabel);
+  const derivedChanges = detailPane.changes.filter((change) => Boolean(change.derivationLabel));
+
   return (
     <section className="workspace-column" data-panel-column="detail">
       <div className="workspace-column-header">
@@ -27,13 +30,133 @@ export function DetailPane({
                 </div>
               ))}
             </div>
-            {detailPane.causeIds.length > 0 ? (
+            {directChanges.length > 0 ? (
+              <div className="detail-change-block">
+                <span className="detail-cause-label">{translator.t('sessionView.detail.directChanges')}</span>
+                <div className="detail-change-table">
+                  <div className="detail-change-header">
+                    <span>{translator.t('sessionView.detail.property')}</span>
+                    <span>{translator.t('sessionView.detail.before')}</span>
+                    <span>{translator.t('sessionView.detail.after')}</span>
+                  </div>
+                  {directChanges.map((change) => (
+                    <div
+                      key={`${change.property}-${change.before}-${change.after}-${change.source ?? 'none'}`}
+                      className="detail-change-row"
+                    >
+                      <div className="detail-property-cell">
+                        <strong>{change.property}</strong>
+                        {change.source ? (
+                          <div className="detail-change-badges">
+                            <span className="detail-change-badge">{change.source}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                      {change.property === 'class' ? (
+                        <div className="detail-class-diff">
+                          {change.addedTokens && change.addedTokens.length > 0 ? (
+                            <div className="detail-class-diff-row">
+                              <span className="detail-class-diff-label">
+                                {translator.t('sessionView.detail.classAdded')}
+                              </span>
+                              <div className="detail-token-list">
+                                {change.addedTokens.map((token) => (
+                                  <span key={`add-${token}`} className="detail-token-chip is-added">
+                                    {token}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <span>-</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span>{change.before || '-'}</span>
+                      )}
+                      {change.property === 'class' ? (
+                        <div className="detail-class-diff">
+                          {change.removedTokens && change.removedTokens.length > 0 ? (
+                            <div className="detail-class-diff-row">
+                              <span className="detail-class-diff-label">
+                                {translator.t('sessionView.detail.classRemoved')}
+                              </span>
+                              <div className="detail-token-list">
+                                {change.removedTokens.map((token) => (
+                                  <span key={`remove-${token}`} className="detail-token-chip is-removed">
+                                    {token}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <span>-</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span>{change.after || '-'}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {derivedChanges.length > 0 ? (
+              <div className="detail-change-block">
+                <span className="detail-cause-label">{translator.t('sessionView.detail.derivedChanges')}</span>
+                <div className="detail-change-table">
+                  <div className="detail-change-header">
+                    <span>{translator.t('sessionView.detail.property')}</span>
+                    <span>{translator.t('sessionView.detail.before')}</span>
+                    <span>{translator.t('sessionView.detail.after')}</span>
+                  </div>
+                  {derivedChanges.map((change) => (
+                    <div
+                      key={`${change.property}-${change.before}-${change.after}-${change.source ?? 'none'}-${change.derivationLabel ?? 'derived'}`}
+                      className="detail-change-row detail-change-row-compact"
+                    >
+                      <div className="detail-property-cell">
+                        <strong>{change.property}</strong>
+                        <div className="detail-change-badges">
+                          {change.derivationLabel ? (
+                            <span className="detail-change-badge is-derived">{change.derivationLabel}</span>
+                          ) : null}
+                          {change.source ? <span className="detail-change-badge">{change.source}</span> : null}
+                        </div>
+                      </div>
+                      <span>{change.before || '-'}</span>
+                      <span>{change.after || '-'}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {detailPane.derivedResults.length > 0 ? (
+              <div className="detail-derived-block">
+                <span className="detail-cause-label">{translator.t('sessionView.detail.derivedResults')}</span>
+                <div className="detail-derived-list">
+                  {detailPane.derivedResults.map((result) => (
+                    <div
+                      key={`${result.kindLabel}-${result.summary}-${result.derivationLabel}`}
+                      className="detail-derived-item"
+                    >
+                      <div className="detail-derived-meta">
+                        <strong>{result.kindLabel}</strong>
+                        <span>{result.derivationLabel}</span>
+                      </div>
+                      <div className="detail-derived-summary">{result.summary}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {detailPane.causes.length > 0 ? (
               <div className="detail-cause-block">
                 <span className="detail-cause-label">{translator.t('sessionView.detail.causes')}</span>
                 <div className="detail-cause-list">
-                  {detailPane.causeIds.map((causeId) => (
-                    <span key={causeId} className="detail-cause-chip">
-                      {causeId}
+                  {detailPane.causes.map((cause) => (
+                    <span key={cause.id} className="detail-cause-chip">
+                      {cause.label}
                     </span>
                   ))}
                 </div>

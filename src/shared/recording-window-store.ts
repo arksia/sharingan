@@ -1,4 +1,10 @@
-import { createEmptyRecordingWindow, type FlowEdge, type FlowNode, type RecordingWindow } from './types';
+import {
+  createEmptyRecordingWindow,
+  type DomNodeSnapshot,
+  type FlowEdge,
+  type FlowNode,
+  type RecordingWindow,
+} from './types';
 import { generateId } from './messaging';
 
 const CURRENT_RECORDING_WINDOW_KEY = 'sharingan.current-recording-window';
@@ -19,7 +25,12 @@ export interface BeginRecordingWindowInput {
 
 export interface RecordingWindowStore {
   beginWindow(input: BeginRecordingWindowInput): Promise<RecordingWindow>;
-  appendNodes(windowId: string, nodes: FlowNode[], edges: FlowEdge[]): Promise<void>;
+  appendNodes(
+    windowId: string,
+    nodes: FlowNode[],
+    edges: FlowEdge[],
+    domTree?: DomNodeSnapshot
+  ): Promise<void>;
   updateRoot(windowId: string, rootNodeId: string, rootLabel?: string): Promise<void>;
   finishWindow(windowId: string, endedAt: number): Promise<void>;
   getCurrentWindow(): Promise<RecordingWindow | null>;
@@ -51,7 +62,12 @@ export function createRecordingWindowStore({
       return window;
     },
 
-    async appendNodes(windowId: string, nodes: FlowNode[], edges: FlowEdge[]): Promise<void> {
+    async appendNodes(
+      windowId: string,
+      nodes: FlowNode[],
+      edges: FlowEdge[],
+      domTree?: DomNodeSnapshot
+    ): Promise<void> {
       const currentWindow = await getCurrentWindow();
       if (!currentWindow || currentWindow.windowId !== windowId || currentWindow.endedAt) {
         return;
@@ -59,6 +75,7 @@ export function createRecordingWindowStore({
 
       await adapter.set(CURRENT_RECORDING_WINDOW_KEY, {
         ...currentWindow,
+        domTree: domTree ?? currentWindow.domTree,
         nodes: currentWindow.nodes.concat(nodes),
         edges: currentWindow.edges.concat(edges),
       });

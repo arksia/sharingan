@@ -2,6 +2,7 @@ import { generateId } from './messaging';
 import { createRecordingWindowStore } from './recording-window-store';
 import { RECORDER_WORKSPACE_PHASE } from './session-phase';
 import type {
+  DomNodeSnapshot,
   AsyncContextKind,
   ComputedStyleDiffLog,
   FlowEdge,
@@ -623,7 +624,12 @@ export function createSessionStore({
       });
     },
 
-    async appendWindowNodes(windowId: string, nodes: FlowNode[], edges: FlowEdge[]): Promise<void> {
+    async appendWindowNodes(
+      windowId: string,
+      nodes: FlowNode[],
+      edges: FlowEdge[],
+      domTree?: DomNodeSnapshot
+    ): Promise<void> {
       await enqueue(async () => {
         const currentSession = await getCurrentSession();
         if (
@@ -634,7 +640,7 @@ export function createSessionStore({
           return;
         }
 
-        await recordingWindowStore.appendNodes(windowId, nodes, edges);
+        await recordingWindowStore.appendNodes(windowId, nodes, edges, domTree);
       });
     },
 

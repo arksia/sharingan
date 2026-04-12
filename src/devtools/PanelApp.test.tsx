@@ -67,7 +67,14 @@ function createSnapshot(): SessionStatusSnapshot {
             nodeId: 'node-panel',
             label: 'div.panel',
             markers: ['changed'],
-            children: [],
+            children: [
+              {
+                nodeId: 'node-copy',
+                label: 'span.copy',
+                markers: [],
+                children: [],
+              },
+            ],
           },
         ],
       },
@@ -84,15 +91,42 @@ function createSnapshot(): SessionStatusSnapshot {
           evidence: [],
         },
         {
+          id: 'style-1',
+          kind: 'style-change',
+          timestamp: 105,
+          targetNodeId: 'node-panel',
+          causeIds: ['event-1'],
+          attribution: 'direct',
+          visibilityScore: 1,
+          summary: 'style:class-change:class',
+          evidence: [
+            {
+              kind: 'style-change',
+              property: 'class',
+              source: 'class-change',
+              oldValue: 'panel',
+              newValue: 'panel is-open',
+            },
+          ],
+        },
+        {
           id: 'effect-1',
           kind: 'effect',
           timestamp: 110,
           targetNodeId: 'node-panel',
-          causeIds: ['event-1'],
+          causeIds: ['style-1'],
           attribution: 'direct',
           visibilityScore: 3,
           summary: 'panel became visible',
-          evidence: [],
+          evidence: [
+            {
+              kind: 'computed-style',
+              property: 'margin-top',
+              source: 'class-change',
+              beforeValue: '0px',
+              afterValue: '12px',
+            },
+          ],
         },
         {
           id: 'motion-1',
@@ -102,12 +136,12 @@ function createSnapshot(): SessionStatusSnapshot {
           causeIds: ['effect-1'],
           attribution: 'direct',
           visibilityScore: 3,
-          summary: 'transition: opacity, height',
+          summary: 'transition: margin-top',
           evidence: [
             {
               kind: 'motion',
               motionType: 'transition',
-              properties: ['opacity', 'height'],
+              properties: ['margin-top'],
               durations: ['200ms'],
               delays: ['0s'],
               timingFunctions: ['ease'],
@@ -118,6 +152,11 @@ function createSnapshot(): SessionStatusSnapshot {
       edges: [
         {
           sourceId: 'event-1',
+          targetId: 'style-1',
+          kind: 'causal',
+        },
+        {
+          sourceId: 'style-1',
           targetId: 'effect-1',
           kind: 'causal',
         },
@@ -151,27 +190,46 @@ describe('PanelApp', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the three-column workspace and updates detail after clicking a timeline item', async () => {
+  it('renders derived class-change details after clicking a timeline item', async () => {
     await act(async () => {
       root.render(<PanelApp />);
       await Promise.resolve();
       await Promise.resolve();
     });
 
+    expect(container.querySelector('.workspace-meta-strip')).toBeNull();
+    const headerMeta = container.querySelector('[data-header-meta]');
+    expect(headerMeta).not.toBeNull();
+    expect(headerMeta?.textContent).toContain('Target Root');
+    expect(headerMeta?.textContent).toContain('section#app');
+    expect(headerMeta?.textContent).toContain('body > section#app');
+    expect(headerMeta?.textContent).toContain('Visible Effects');
+    expect(headerMeta?.textContent).toContain('1');
+    expect(headerMeta?.textContent).toContain('Motion Nodes');
+    expect(headerMeta?.textContent).toContain('Total Nodes');
+
+    expect(container.querySelector('[data-panel-section="timeline"]')).not.toBeNull();
     expect(container.querySelector('[data-panel-column="dom-tree"]')).not.toBeNull();
-    expect(container.querySelector('[data-panel-column="timeline"]')).not.toBeNull();
     expect(container.querySelector('[data-panel-column="detail"]')).not.toBeNull();
 
-    const motionItem = container.querySelector<HTMLButtonElement>('[data-flow-item-id="motion-1"]');
-    expect(motionItem).not.toBeNull();
+    const classChangeItem = container.querySelector<HTMLButtonElement>('[data-flow-item-id="style-1"]');
+    expect(classChangeItem).not.toBeNull();
 
     await act(async () => {
-      motionItem!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      classChangeItem!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain('transition: opacity, height');
-    expect(container.textContent).toContain('Motion Type');
-    expect(container.textContent).toContain('Properties');
+    expect(container.textContent).toContain('Derived');
+    expect(container.textContent).toContain('Direct Changes');
+    expect(container.textContent).toContain('Derived Changes');
+    expect(container.textContent).toContain('Computed Style');
+    expect(container.textContent).toContain('margin-top');
+    expect(container.textContent).toContain('0px');
+    expect(container.textContent).toContain('12px');
+    expect(container.textContent).toContain('Derived Results');
+    expect(container.textContent).toContain('panel became visible');
+    expect(container.textContent).toContain('Derived From Class Change');
+    expect(container.textContent).toContain('span.copy');
   });
 });

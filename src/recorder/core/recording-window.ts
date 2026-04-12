@@ -7,7 +7,7 @@ import { createObservedScope } from './observed-scope';
 import { createRuntimeContextTracker } from './runtime-context';
 import { installSchedulerInstrumentation, type SchedulerTarget } from './scheduler-instrumentation';
 import { createFlowGraph, type FlowGraphSnapshot } from './flow-graph';
-import type { FlowEdge, FlowNode } from '@/shared/types';
+import type { DomNodeSnapshot, FlowEdge, FlowNode } from '@/shared/types';
 import { getEvidenceVisibilityScore, synthesizeVisibleEffect } from './visibility-engine';
 import {
   createAsyncProbe,
@@ -103,9 +103,16 @@ interface RecorderFlowRuntime
 
 function createRecorderFlowRuntime({
   emitWindowUpdate,
+  getDomTreeSnapshot,
   getNodeById,
 }: {
-  emitWindowUpdate: (activationToken: string, nodes: FlowNode[], edges: FlowEdge[]) => void;
+  emitWindowUpdate: (
+    activationToken: string,
+    nodes: FlowNode[],
+    edges: FlowEdge[],
+    domTree?: DomNodeSnapshot
+  ) => void;
+  getDomTreeSnapshot: () => DomNodeSnapshot | null;
   getNodeById: (nodeId: string) => Node | null;
 }): RecorderFlowRuntime {
   let activeActivationToken: string | null = null;
@@ -274,7 +281,8 @@ function createRecorderFlowRuntime({
         sourceId: causeId,
         targetId: node.id,
         kind: 'causal' as const,
-      }))
+      })),
+      getDomTreeSnapshot() ?? undefined
     );
   };
 
@@ -601,6 +609,7 @@ function installRecordingWindowRuntime(
   const nodeRegistry = dependencies.createNodeRegistry();
   const flowRuntime = createRecorderFlowRuntime({
     emitWindowUpdate: emitter.emitWindowUpdate,
+    getDomTreeSnapshot: nodeRegistry.snapshotDomTree,
     getNodeById: nodeRegistry.getNode,
   });
   recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__ = {

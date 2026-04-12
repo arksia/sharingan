@@ -1,4 +1,10 @@
-import type { FlowEdge, FlowNode, RecorderWindowUpdatePayload, SessionRecord } from '@/shared/types';
+import type {
+  DomNodeSnapshot,
+  FlowEdge,
+  FlowNode,
+  RecorderWindowUpdatePayload,
+  SessionRecord,
+} from '@/shared/types';
 
 export function hasMatchingRecordingWindowSession(
   session: SessionRecord | null,
@@ -21,7 +27,12 @@ export async function persistRecordingWindowUpdate({
   payload: RecorderWindowUpdatePayload;
   session: SessionRecord | null;
   sessionStore: {
-    appendWindowNodes(windowId: string, nodes: FlowNode[], edges: FlowEdge[]): Promise<void>;
+    appendWindowNodes(
+      windowId: string,
+      nodes: FlowNode[],
+      edges: FlowEdge[],
+      domTree?: DomNodeSnapshot
+    ): Promise<void>;
   };
 }): Promise<boolean> {
   if (
@@ -31,6 +42,11 @@ export async function persistRecordingWindowUpdate({
     return false;
   }
 
-  await sessionStore.appendWindowNodes(session.recordingWindowId, payload.nodes, payload.edges);
+  await sessionStore.appendWindowNodes(
+    session.recordingWindowId,
+    payload.nodes,
+    payload.edges,
+    payload.domTree
+  );
   return true;
 }

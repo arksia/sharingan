@@ -1,4 +1,4 @@
-import type { ObservedRootDraft } from '@/shared/types';
+import type { DomNodeSnapshot, ObservedRootDraft } from '@/shared/types';
 
 function countNodes(root: Node): number {
   let count = 1;
@@ -117,6 +117,7 @@ export interface NodeRegistry {
   getNodeId(node: Node): string;
   getObservedShadowRoots(): ShadowRoot[];
   formatNodeLabel(node: Node): string;
+  snapshotDomTree(): DomNodeSnapshot | null;
 }
 
 export function createNodeRegistry(): NodeRegistry {
@@ -137,6 +138,25 @@ export function createNodeRegistry(): NodeRegistry {
     nodeIds.set(node, next);
     nodesById.set(next, node);
     return next;
+  };
+
+  const snapshotNode = (node: Element | ShadowRoot): DomNodeSnapshot => {
+    const children: DomNodeSnapshot[] = [];
+
+    Array.from(node.children).forEach((child) => {
+      children.push(snapshotNode(child));
+
+      if (child.shadowRoot && observedShadowRoots.has(child.shadowRoot)) {
+        children.push(snapshotNode(child.shadowRoot));
+      }
+    });
+
+    return {
+      nodeId: getNodeId(node),
+      label: formatNodeLabel(node),
+      markers: [],
+      children,
+    };
   };
 
   return {
@@ -205,6 +225,13 @@ export function createNodeRegistry(): NodeRegistry {
     },
 
     formatNodeLabel,
+
+    snapshotDomTree(): DomNodeSnapshot | null {
+      if (!activeRoot) {
+        return null;
+      }
+
+      return snapshotNode(activeRoot);
+    },
   };
 }
-

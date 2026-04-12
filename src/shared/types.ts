@@ -1,4 +1,4 @@
-import type { FlowEdge, FlowNode, RecordingWindow } from './flow-types';
+import type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
 
 export type { DomNodeSnapshot, FlowEdge, FlowNode, RecordingWindow } from './flow-types';
 export { createEmptyRecordingWindow } from './flow-types';
@@ -85,6 +85,7 @@ export interface RecorderContextsPayload {
 
 export interface RecorderWindowUpdatePayload {
   activationToken: string;
+  domTree?: DomNodeSnapshot;
   nodes: FlowNode[];
   edges: FlowEdge[];
 }

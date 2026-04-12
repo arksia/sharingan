@@ -57,7 +57,8 @@ describe('persistRecordingWindowUpdate', () => {
           sourceId: 'event-1',
           targetId: 'task-1',
         }),
-      ]
+      ],
+      undefined
     );
     expect(handled).toBe(true);
   });

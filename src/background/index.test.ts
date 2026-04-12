@@ -219,6 +219,19 @@ describe('background message handling', () => {
   it('persists recorder window updates for the active activation token', async () => {
     const payload = {
       activationToken: 'token-1',
+      domTree: {
+        nodeId: 'node-1',
+        label: 'section#app',
+        markers: [],
+        children: [
+          {
+            nodeId: 'node-2',
+            label: 'button#save',
+            markers: [],
+            children: [],
+          },
+        ],
+      },
       nodes: [
         {
           id: 'event-1',
@@ -239,7 +252,12 @@ describe('background message handling', () => {
     const response = await dispatchMessage('RECORDER_WINDOW_UPDATE', payload);
     await flushMicrotasks();
 
-    expect(sessionStore.appendWindowNodes).toHaveBeenCalledWith('window-1', payload.nodes, payload.edges);
+    expect(sessionStore.appendWindowNodes).toHaveBeenCalledWith(
+      'window-1',
+      payload.nodes,
+      payload.edges,
+      payload.domTree
+    );
     expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     expect(response).toEqual({ success: true });
   });
