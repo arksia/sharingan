@@ -32,6 +32,7 @@ const sessionStore = {
   startRecording: vi.fn(),
   markRecorderBootstrapped: vi.fn(),
   appendWindowNodes: vi.fn(),
+  appendWindowFrames: vi.fn(),
   appendObservedRoots: vi.fn(),
   appendRootEvents: vi.fn(),
   appendExecutionContexts: vi.fn(),
@@ -154,6 +155,7 @@ describe('background message handling', () => {
         tabs: {
           query: vi.fn().mockResolvedValue([]),
           sendMessage: vi.fn().mockResolvedValue(undefined),
+          captureVisibleTab: vi.fn().mockResolvedValue('data:image/jpeg;base64,captured'),
         },
         scripting: {
           executeScript: vi.fn().mockResolvedValue(undefined),
@@ -244,6 +246,14 @@ describe('background message handling', () => {
         activationToken: 'token-1',
       }
     );
+    expect(sessionStore.appendWindowFrames).toHaveBeenCalledWith(
+      'window-1',
+      [
+        expect.objectContaining({
+          imageUrl: 'data:image/jpeg;base64,captured',
+        }),
+      ]
+    );
     expect(response).toEqual({
       success: true,
       session: expect.objectContaining({
@@ -293,6 +303,15 @@ describe('background message handling', () => {
       payload.nodes,
       payload.edges,
       payload.domTree
+    );
+    expect(sessionStore.appendWindowFrames).toHaveBeenCalledWith(
+      'window-1',
+      [
+        expect.objectContaining({
+          sourceNodeId: 'event-1',
+          imageUrl: 'data:image/jpeg;base64,captured',
+        }),
+      ]
     );
     expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     expect(response).toEqual({ success: true });

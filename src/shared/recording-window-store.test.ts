@@ -153,6 +153,52 @@ describe('createRecordingWindowStore', () => {
     expect(current?.endedAt).toBe(150);
   });
 
+  it('appends captured screenshot frames to the active recording window', async () => {
+    const adapter = new MemoryAdapter();
+    let id = 0;
+    const store = createRecordingWindowStore({
+      adapter,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const window = await store.beginWindow({
+      sessionId: 'session-1',
+      rootNodeId: 'node-1',
+      rootLabel: 'section#app',
+      selectorPreview: 'body > section#app',
+      startedAt: 100,
+    });
+
+    await store.appendFrames(window.windowId, [
+      {
+        frameId: 'frame-1',
+        timestamp: 100,
+        imageUrl: 'data:image/png;base64,start',
+      },
+      {
+        frameId: 'frame-2',
+        timestamp: 140,
+        imageUrl: 'data:image/png;base64,changed',
+        sourceNodeId: 'effect-1',
+      },
+    ]);
+
+    const current = await store.getCurrentWindow();
+    expect(current?.frames).toEqual([
+      {
+        frameId: 'frame-1',
+        timestamp: 100,
+        imageUrl: 'data:image/png;base64,start',
+      },
+      {
+        frameId: 'frame-2',
+        timestamp: 140,
+        imageUrl: 'data:image/png;base64,changed',
+        sourceNodeId: 'effect-1',
+      },
+    ]);
+  });
+
   it('ignores stale updates for a different recording window id', async () => {
     const adapter = new MemoryAdapter();
     let id = 0;

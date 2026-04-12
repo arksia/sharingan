@@ -10,6 +10,7 @@ import type {
   ExecutionContextRecord,
   MutationRecordLog,
   ObservedRootRecord,
+  RecordingWindowFrame,
   RecorderSummary,
   RootEventRecord,
   RootSelectionPayload,
@@ -676,6 +677,24 @@ export function createSessionStore({
         }
 
         await recordingWindowStore.appendNodes(windowId, nodes, edges, domTree);
+      });
+    },
+
+    async appendWindowFrames(
+      windowId: string,
+      frames: RecordingWindowFrame[]
+    ): Promise<void> {
+      await enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (
+          !isRecordingSession(currentSession) ||
+          !currentSession.recordingWindowId ||
+          currentSession.recordingWindowId !== windowId
+        ) {
+          return;
+        }
+
+        await recordingWindowStore.appendFrames(windowId, frames);
       });
     },
 

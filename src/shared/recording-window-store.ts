@@ -3,6 +3,7 @@ import {
   type DomNodeSnapshot,
   type FlowEdge,
   type FlowNode,
+  type RecordingWindowFrame,
   type RecordingWindow,
 } from './types';
 import { generateId } from './messaging';
@@ -31,6 +32,7 @@ export interface RecordingWindowStore {
     edges: FlowEdge[],
     domTree?: DomNodeSnapshot
   ): Promise<void>;
+  appendFrames(windowId: string, frames: RecordingWindowFrame[]): Promise<void>;
   updateRoot(windowId: string, rootNodeId: string, rootLabel?: string): Promise<void>;
   finishWindow(windowId: string, endedAt: number): Promise<void>;
   getCurrentWindow(): Promise<RecordingWindow | null>;
@@ -78,6 +80,18 @@ export function createRecordingWindowStore({
         domTree: domTree ?? currentWindow.domTree,
         nodes: currentWindow.nodes.concat(nodes),
         edges: currentWindow.edges.concat(edges),
+      });
+    },
+
+    async appendFrames(windowId: string, frames: RecordingWindowFrame[]): Promise<void> {
+      const currentWindow = await getCurrentWindow();
+      if (!currentWindow || currentWindow.windowId !== windowId || currentWindow.endedAt || frames.length === 0) {
+        return;
+      }
+
+      await adapter.set(CURRENT_RECORDING_WINDOW_KEY, {
+        ...currentWindow,
+        frames: currentWindow.frames.concat(frames),
       });
     },
 

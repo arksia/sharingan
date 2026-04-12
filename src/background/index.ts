@@ -82,6 +82,44 @@ function hasMatchingActivationToken(
   );
 }
 
+function createFrameId(): string {
+  return `frame-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function captureRecordingWindowFrame(
+  session: SessionRecord | null,
+  sourceNodeId?: string
+): Promise<void> {
+  if (
+    !session ||
+    session.status !== 'recording' ||
+    !session.recordingWindowId
+  ) {
+    return;
+  }
+
+  try {
+    const imageUrl = await chrome.tabs.captureVisibleTab({
+      format: 'jpeg',
+      quality: 60,
+    });
+    if (!imageUrl) {
+      return;
+    }
+
+    await sessionStore.appendWindowFrames(session.recordingWindowId, [
+      {
+        frameId: createFrameId(),
+        timestamp: Date.now(),
+        imageUrl,
+        sourceNodeId,
+      },
+    ]);
+  } catch (error) {
+    console.warn('[Sharingan] Failed to capture recording frame:', error);
+  }
+}
+
 console.info('[Sharingan] Background shell loaded');
 
 onMessage(async (message) => {
@@ -184,6 +222,7 @@ onMessage(async (message) => {
         } satisfies CommandResponse;
       }
 
+      await captureRecordingWindowFrame(recordingSession ?? session);
       await broadcastStatus();
 
       return {
@@ -231,6 +270,10 @@ onMessage(async (message) => {
         sessionStore,
       });
       if (handled) {
+        await captureRecordingWindowFrame(
+          session,
+          payload.nodes[payload.nodes.length - 1]?.id
+        );
         scheduleWindowBroadcast();
       }
 
