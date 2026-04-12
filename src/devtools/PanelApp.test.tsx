@@ -207,6 +207,9 @@ describe('PanelApp', () => {
     expect(headerMeta?.textContent).toContain('1');
     expect(headerMeta?.textContent).toContain('Motion Nodes');
     expect(headerMeta?.textContent).toContain('Total Nodes');
+    expect(container.textContent).toContain('Pick Target');
+    expect(container.textContent).toContain('Start Recording');
+    expect(container.textContent).toContain('Stop');
 
     expect(container.querySelector('[data-panel-section="timeline"]')).not.toBeNull();
     expect(container.querySelector('[data-panel-column="dom-tree"]')).not.toBeNull();
@@ -231,5 +234,24 @@ describe('PanelApp', () => {
     expect(container.textContent).toContain('panel became visible');
     expect(container.textContent).toContain('Derived From Class Change');
     expect(container.textContent).toContain('span.copy');
+  });
+
+  it('sends devtools recorder commands from the header controls', async () => {
+    await act(async () => {
+      root.render(<PanelApp />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const startButton = buttons.find((button) => button.textContent?.includes('Start Recording'));
+    expect(startButton).not.toBeUndefined();
+
+    await act(async () => {
+      startButton!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(sendToBackgroundMock).toHaveBeenCalledWith('START_RECORDING');
   });
 });

@@ -137,6 +137,40 @@ select {
   justify-content: flex-end;
 }
 
+.workspace-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.workspace-control-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-control-button {
+  border: 1px solid var(--panel-border-strong);
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: var(--panel-surface);
+  color: var(--panel-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.workspace-control-button:hover:not(:disabled) {
+  border-color: rgba(79, 156, 255, 0.55);
+  background: rgba(79, 156, 255, 0.08);
+}
+
+.workspace-control-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -651,6 +685,14 @@ select {
   }
 
   .workspace-status-strip {
+    justify-content: flex-start;
+  }
+
+  .workspace-header-actions {
+    align-items: flex-start;
+  }
+
+  .workspace-control-strip {
     justify-content: flex-start;
   }
 

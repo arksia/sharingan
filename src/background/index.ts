@@ -132,18 +132,38 @@ onMessage(async (message) => {
         } satisfies CommandResponse;
       }
 
+      const standbySession = await sessionStore.setStandby();
+
+      await broadcastStatus();
+
+      return {
+        success: true,
+        session: standbySession ?? session,
+      } satisfies CommandResponse<SessionRecord>;
+    }
+
+    case 'START_RECORDING': {
+      const session = await sessionStore.getCurrent();
+      if (!session || session.status !== 'standby' || !session.activationToken) {
+        return {
+          success: false,
+          error: 'No standby target is ready for recording.',
+        } satisfies CommandResponse;
+      }
+
+      const recordingSession = await sessionStore.startRecording();
+
       try {
-        // Install the page listener before activating the selected element.
         await ensureMainWorldRecorder(session.tabId);
         const activationResponse = await sendToTab<RootCaptureActivationPayload, CommandResponse>(
           session.tabId,
           'ACTIVATE_ROOT_CAPTURE',
           {
-          activationToken: selection.activationToken,
+            activationToken: session.activationToken,
           }
         );
         if (isFailedCommandResponse(activationResponse)) {
-          await sessionStore.stopCurrent();
+          await sessionStore.setStandby();
           await broadcastStatus();
 
           return {
@@ -152,7 +172,7 @@ onMessage(async (message) => {
           } satisfies CommandResponse;
         }
       } catch (error) {
-        await sessionStore.stopCurrent();
+        await sessionStore.setStandby();
         await broadcastStatus();
 
         return {
@@ -168,7 +188,7 @@ onMessage(async (message) => {
 
       return {
         success: true,
-        session,
+        session: recordingSession ?? session,
       } satisfies CommandResponse<SessionRecord>;
     }
 

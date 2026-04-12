@@ -380,6 +380,41 @@ export function createSessionStore({
       });
     },
 
+    async setStandby(): Promise<SessionRecord | null> {
+      return enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!currentSession || currentSession.status !== 'recording') {
+          return currentSession;
+        }
+
+        const nextSession: SessionRecord = {
+          ...currentSession,
+          status: 'standby',
+        };
+
+        await setCurrentSession(nextSession);
+        return nextSession;
+      });
+    },
+
+    async startRecording(): Promise<SessionRecord | null> {
+      return enqueue(async () => {
+        const currentSession = await getCurrentSession();
+        if (!currentSession || currentSession.status !== 'standby') {
+          return currentSession;
+        }
+
+        const nextSession: SessionRecord = {
+          ...currentSession,
+          status: 'recording',
+          stoppedAt: undefined,
+        };
+
+        await setCurrentSession(nextSession);
+        return nextSession;
+      });
+    },
+
     async markRecorderBootstrapped(activationToken?: string): Promise<void> {
       await enqueue(async () => {
         const currentSession = await getCurrentSession();

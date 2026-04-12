@@ -5,7 +5,14 @@ export { createEmptyRecordingWindow } from './flow-types';
 
 export type Timestamp = number;
 
-export type SessionStatus = 'idle' | 'selecting' | 'recording' | 'stopped';
+export type SessionStatus =
+  | 'idle'
+  | 'picking'
+  | 'standby'
+  | 'recording'
+  | 'ready'
+  | 'stopped'
+  | 'selecting';
 
 export type InstrumentationHealth = 'selection-only' | 'planned' | 'partial';
 
@@ -333,6 +340,7 @@ export interface ComputedStyleDiffLog {
 
 export type MessageType =
   | 'REQUEST_TARGET_SELECTION'
+  | 'START_RECORDING'
   | 'ENTER_TARGET_SELECTION'
   | 'EXIT_TARGET_SELECTION'
   | 'TARGET_SELECTED'

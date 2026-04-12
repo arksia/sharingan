@@ -350,33 +350,33 @@ function createClassChangeRecordingWindow() {
 }
 
 describe('buildSessionViewModel', () => {
-  it('describes waiting, recording, and captured states for the UI', () => {
+  it('describes review workspace states for the devtools workflow', () => {
     const translator = createTranslator('en');
     const idle = buildSessionViewModel(createSnapshot(), translator);
     expect(idle.stageLabel).toBe('Idle');
     expect(idle.stageTone).toBe('muted');
 
-    const selecting = buildSessionViewModel(
+    const picking = buildSessionViewModel(
       createSnapshot({
         session: {
           sessionId: 'session-1',
           tabId: 2,
-          status: 'selecting',
+          status: 'picking',
           startedAt: 1,
           instrumentationHealth: 'selection-only',
         },
       }),
       translator
     );
-    expect(selecting.stageLabel).toBe('Selecting Root');
-    expect(selecting.stageDescription).toContain('page target');
+    expect(picking.stageLabel).toBe('Picking Target');
+    expect(picking.stageDescription).toContain('target element');
 
-    const waitingRecorder = buildSessionViewModel(
+    const standby = buildSessionViewModel(
       createSnapshot({
         session: {
           sessionId: 'session-1',
           tabId: 2,
-          status: 'recording',
+          status: 'standby',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -385,10 +385,10 @@ describe('buildSessionViewModel', () => {
       }),
       translator
     );
-    expect(waitingRecorder.stageLabel).toBe('Awaiting Recorder');
-    expect(waitingRecorder.scopeLabel).toBe('Target root only');
+    expect(standby.stageLabel).toBe('Ready To Record');
+    expect(standby.scopeLabel).toBe('Target root only');
 
-    const captured = buildSessionViewModel(
+    const recording = buildSessionViewModel(
       createSnapshot({
         session: {
           sessionId: 'session-1',
@@ -416,11 +416,30 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect(captured.stageLabel).toBe('Capturing Timeline');
-    expect(captured.phaseLabel).toBe('Recorder workspace');
-    expect(captured.sessionStatusLabel).toBe('Recording');
-    expect(captured.scopeLabel).toBe('1 target + 2 shadow roots');
-    expect(captured.recorderLabel).toBe('Main World connected');
+    expect(recording.stageLabel).toBe('Recording');
+    expect(recording.phaseLabel).toBe('Recorder workspace');
+    expect(recording.sessionStatusLabel).toBe('Recording');
+    expect(recording.scopeLabel).toBe('1 target + 2 shadow roots');
+    expect(recording.recorderLabel).toBe('Main World connected');
+
+    const ready = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-1',
+          tabId: 2,
+          status: 'ready',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+        },
+        recordingWindow: createRecordingWindow(),
+      }),
+      translator
+    );
+
+    expect(ready.stageLabel).toBe('Recording Ready');
+    expect(ready.stageDescription).toContain('Review the captured changes');
   });
 
   it('localizes session view strings for zh-CN', () => {
@@ -430,7 +449,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-2',
           tabId: 3,
-          status: 'recording',
+          status: 'ready',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -454,8 +473,8 @@ describe('buildSessionViewModel', () => {
     );
 
     expect(localized.phaseLabel).toBe('录制工作区');
-    expect(localized.stageLabel).toBe('正在采集时间线');
-    expect(localized.sessionStatusLabel).toBe('记录中');
+    expect(localized.stageLabel).toBe('录制已就绪');
+    expect(localized.sessionStatusLabel).toBe('已就绪');
     expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
   });
 

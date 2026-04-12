@@ -35,6 +35,7 @@ export default function PanelApp() {
   const [snapshot, setSnapshot] = useState<SessionStatusSnapshot>(EMPTY_SNAPSHOT);
   const [selectedNodeId, setSelectedNodeId] = useState<string | undefined>(undefined);
   const [selectedFlowNodeId, setSelectedFlowNodeId] = useState<string | undefined>(undefined);
+  const [busyCommand, setBusyCommand] = useState<'pick' | 'start' | 'stop' | null>(null);
   const translator = createTranslator();
 
   useEffect(() => {
@@ -61,6 +62,20 @@ export default function PanelApp() {
     selectedNodeId,
     selectedFlowNodeId,
   });
+
+  async function runCommand(
+    command: 'pick' | 'start' | 'stop',
+    type: 'REQUEST_TARGET_SELECTION' | 'START_RECORDING' | 'STOP_SESSION'
+  ): Promise<void> {
+    setBusyCommand(command);
+    try {
+      await sendToBackground(type);
+    } catch (error) {
+      console.error(`[Sharingan] Failed to run ${type}:`, error);
+    } finally {
+      setBusyCommand(null);
+    }
+  }
 
   return (
     <div className="panel-shell">
@@ -93,9 +108,43 @@ export default function PanelApp() {
             </div>
           </div>
         </div>
-        <div className="workspace-status-strip">
+        <div className="workspace-header-actions">
+          <div className="workspace-control-strip">
+            <button
+              className="workspace-control-button"
+              type="button"
+              disabled={busyCommand !== null}
+              onClick={() => {
+                void runCommand('pick', 'REQUEST_TARGET_SELECTION');
+              }}
+            >
+              {translator.t('panel.action.pickTarget')}
+            </button>
+            <button
+              className="workspace-control-button"
+              type="button"
+              disabled={busyCommand !== null}
+              onClick={() => {
+                void runCommand('start', 'START_RECORDING');
+              }}
+            >
+              {translator.t('panel.action.startRecording')}
+            </button>
+            <button
+              className="workspace-control-button"
+              type="button"
+              disabled={busyCommand !== null}
+              onClick={() => {
+                void runCommand('stop', 'STOP_SESSION');
+              }}
+            >
+              {translator.t('panel.action.stop')}
+            </button>
+          </div>
+          <div className="workspace-status-strip">
           <span className={`status-pill status-${view.stageTone}`}>{view.stageLabel}</span>
           <span className="status-pill">{view.phaseLabel}</span>
+          </div>
         </div>
       </header>
 

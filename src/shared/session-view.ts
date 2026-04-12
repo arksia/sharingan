@@ -423,33 +423,28 @@ export function buildSessionViewModel(
     translator
   );
   const hasSelection = Boolean(session?.targetRootLabel);
-  const rootEventCount = recorder.rootEventCount ?? 0;
   const ascendingTimelineItems = timelineItems.slice().sort((left, right) => left.timestamp - right.timestamp);
 
   let stageLabel = translator.t('session.stage.idle');
   let stageTone: SessionTone = 'muted';
   let stageDescription = translator.t('session.stage.idleDesc');
 
-  if (session?.status === 'selecting') {
+  if (session?.status === 'picking' || session?.status === 'selecting') {
     stageLabel = translator.t('session.stage.selecting');
     stageTone = 'pending';
     stageDescription = translator.t('session.stage.selectingDesc');
-  } else if (session?.status === 'recording' && !recorder.bootstrapped) {
+  } else if (session?.status === 'standby') {
     stageLabel = translator.t('session.stage.awaitingRecorder');
     stageTone = 'pending';
     stageDescription = translator.t('session.stage.awaitingRecorderDesc');
-  } else if (session?.status === 'recording' && recorder.observedRootCount === 0) {
-    stageLabel = translator.t('session.stage.recorderReady');
-    stageTone = 'pending';
-    stageDescription = translator.t('session.stage.recorderReadyDesc');
-  } else if (session?.status === 'recording' && rootEventCount > 0) {
+  } else if (session?.status === 'recording') {
     stageLabel = translator.t('session.stage.capturingTimeline');
     stageTone = 'positive';
     stageDescription = translator.t('session.stage.capturingTimelineDesc');
-  } else if (session?.status === 'recording') {
-    stageLabel = translator.t('session.stage.capturingScope');
+  } else if (session?.status === 'ready') {
+    stageLabel = translator.t('session.stage.ready');
     stageTone = 'positive';
-    stageDescription = translator.t('session.stage.capturingScopeDesc');
+    stageDescription = translator.t('session.stage.readyDesc');
   } else if (session?.status === 'stopped') {
     stageLabel = translator.t('session.stage.stopped');
     stageTone = 'muted';
@@ -462,10 +457,14 @@ export function buildSessionViewModel(
     stageDescription,
     phaseLabel: formatPhaseLabel(snapshot.phaseLabel, translator),
     sessionStatusLabel:
-      session?.status === 'selecting'
+      session?.status === 'picking' || session?.status === 'selecting'
         ? translator.t('session.status.selecting')
+        : session?.status === 'standby'
+          ? translator.t('session.stage.awaitingRecorder')
         : session?.status === 'recording'
           ? translator.t('session.status.recording')
+          : session?.status === 'ready'
+            ? translator.t('session.status.ready')
           : session?.status === 'stopped'
             ? translator.t('session.status.stopped')
             : translator.t('session.status.idle'),
