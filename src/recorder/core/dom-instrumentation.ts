@@ -921,7 +921,8 @@ export function createDomInstrumentation({
         if (originalSheetDescriptor) {
           Object.defineProperty(node, 'sheet', originalSheetDescriptor);
         } else {
-          delete (node as HTMLStyleElement & { sheet?: CSSStyleSheet | null }).sheet;
+          const styleNode = node as { sheet?: CSSStyleSheet | null };
+          delete styleNode.sheet;
         }
       });
       detachedStylesheetBackings.clear();

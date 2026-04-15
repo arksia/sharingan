@@ -23,6 +23,8 @@ describe('createRecordingWindowRuntime', () => {
       install: installDomInstrumentation,
       hydrateDetachedStylesheets: vi.fn(),
       installMutationObserver: vi.fn(),
+      stopMutationObserver: vi.fn(),
+      uninstall: vi.fn(),
     }));
 
     const runtime = createRecordingWindowRuntime(

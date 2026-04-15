@@ -50,6 +50,8 @@ describe('createMutationProbe', () => {
               },
             ]);
           },
+          stopMutationObserver: vi.fn(),
+          uninstall: vi.fn(),
         }),
       }
     );

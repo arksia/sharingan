@@ -33,6 +33,8 @@ describe('createAsyncProbe', () => {
             scheduledAt: 110,
             startedAt: 120,
           });
+
+          return vi.fn();
         },
       }
     );

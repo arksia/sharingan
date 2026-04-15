@@ -7,6 +7,7 @@ describe('createEventProbe', () => {
     const target = {} as Document;
 
     const installRootEventListeners = vi.fn();
+    const uninstallRootEventListeners = vi.fn();
     const probe = createEventProbe(
       {
         emitter: {
@@ -43,6 +44,7 @@ describe('createEventProbe', () => {
           return {
             handleRootEvent: vi.fn(),
             installRootEventListeners,
+            uninstallRootEventListeners,
           };
         },
       }
