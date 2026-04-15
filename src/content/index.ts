@@ -14,6 +14,7 @@ let selectedRoot:
       selection: RootSelectionPayload;
     }
   | null = null;
+let activeActivationToken: string | null = null;
 const ROOT_CAPTURE_ACTIVATION_TOKEN_ATTRIBUTE = 'data-sharingan-activation-token';
 
 function stopTargetSelection(): void {
@@ -25,6 +26,10 @@ function clearSelectedRoot(): void {
   selectedRoot = null;
 }
 
+function clearActiveActivationToken(): void {
+  activeActivationToken = null;
+}
+
 function activateSelectedRoot(payload: RootCaptureActivationPayload): CommandResponse {
   if (!selectedRoot || selectedRoot.selection.activationToken !== payload.activationToken) {
     return {
@@ -32,6 +37,8 @@ function activateSelectedRoot(payload: RootCaptureActivationPayload): CommandRes
       error: 'No activatable target root is available on this page.',
     };
   }
+
+  activeActivationToken = payload.activationToken;
 
   selectedRoot.element.setAttribute(
     ROOT_CAPTURE_ACTIVATION_TOKEN_ATTRIBUTE,
@@ -55,6 +62,10 @@ function forwardRecorderMessage(event: MessageEvent): void {
     return;
   }
 
+  if (!activeActivationToken || event.data.payload.activationToken !== activeActivationToken) {
+    return;
+  }
+
   sendToBackground(event.data.type, event.data.payload).catch((error) => {
     console.error('[Sharingan] Failed to forward recorder message:', error);
   });
@@ -63,6 +74,7 @@ function forwardRecorderMessage(event: MessageEvent): void {
 function startTargetSelection(): void {
   stopTargetSelection();
   clearSelectedRoot();
+  clearActiveActivationToken();
 
   picker = new ElementPicker();
   picker.onPick(async ({ element, selection }: PickedElement) => {
@@ -101,11 +113,13 @@ onMessage(async (message) => {
 
     case 'EXIT_TARGET_SELECTION':
       clearSelectedRoot();
+      clearActiveActivationToken();
       stopTargetSelection();
       return { success: true };
 
     case 'STOP_SESSION':
       clearSelectedRoot();
+      clearActiveActivationToken();
       stopTargetSelection();
       return { success: true };
 
