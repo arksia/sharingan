@@ -10,6 +10,8 @@ export interface SchedulerTarget {
   requestAnimationFrame?: Window['requestAnimationFrame'];
 }
 
+export type SchedulerInstrumentationRestore = () => void;
+
 export function installSchedulerInstrumentation({
   emitter,
   getNextContextId,
@@ -36,7 +38,14 @@ export function installSchedulerInstrumentation({
   onContext?: (activationToken: string, context: ExecutionContextDraft) => void;
   runtimeContextTracker: RuntimeContextTracker;
   schedulerTarget: SchedulerTarget;
-}): void {
+}): SchedulerInstrumentationRestore {
+  const previousSetTimeout = schedulerTarget.setTimeout;
+  const previousQueueMicrotask = schedulerTarget.queueMicrotask;
+  const previousRequestAnimationFrame = schedulerTarget.requestAnimationFrame;
+  const previousPromiseThen = Promise.prototype.then;
+  const previousPromiseCatch = Promise.prototype.catch;
+  const previousPromiseFinally = Promise.prototype.finally;
+
   const wrapScheduledCallback = <Args extends unknown[], ReturnValue>(
     callback: (...args: Args) => ReturnValue,
     kind: AsyncContextKind,
@@ -172,5 +181,13 @@ export function installSchedulerInstrumentation({
 
   void nativeMessagePort;
   void emitter;
-}
 
+  return (): void => {
+    schedulerTarget.setTimeout = previousSetTimeout;
+    schedulerTarget.queueMicrotask = previousQueueMicrotask;
+    schedulerTarget.requestAnimationFrame = previousRequestAnimationFrame;
+    Promise.prototype.then = previousPromiseThen;
+    Promise.prototype.catch = previousPromiseCatch;
+    Promise.prototype.finally = previousPromiseFinally;
+  };
+}

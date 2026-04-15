@@ -20,6 +20,7 @@ export interface EventProbeRuntime {
 
 export interface EventProbe {
   installRootEventListeners(target: Document | ShadowRoot): void;
+  uninstallRootEventListeners(target: Document | ShadowRoot): void;
 }
 
 export function toEventEvidence(
@@ -82,6 +83,6 @@ export function createEventProbe(
 
   return {
     installRootEventListeners: eventWiring.installRootEventListeners,
+    uninstallRootEventListeners: eventWiring.uninstallRootEventListeners,
   };
 }
-

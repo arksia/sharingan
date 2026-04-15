@@ -25,6 +25,7 @@ export interface MotionProbeRuntime {
 
 export interface MotionProbe {
   installRootListeners(target: Document | ShadowRoot): void;
+  uninstallRootListeners(target: Document | ShadowRoot): void;
 }
 
 function splitCommaSeparatedValue(value: string | null | undefined): string[] {
@@ -68,7 +69,7 @@ export function createMotionProbe({
   runtimeContextTracker: RuntimeContextTracker;
   targetWindow: Window;
 }): MotionProbe {
-  const installedTargets = new WeakSet<Document | ShadowRoot>();
+  const installedTargets = new Set<Document | ShadowRoot>();
 
   const recordTransition = (event: Event): void => {
     const activationToken = getActiveActivationToken();
@@ -143,6 +144,15 @@ export function createMotionProbe({
       target.addEventListener('animationstart', recordAnimation, true);
       installedTargets.add(target);
     },
+
+    uninstallRootListeners(target): void {
+      if (!installedTargets.has(target)) {
+        return;
+      }
+
+      target.removeEventListener('transitionrun', recordTransition, true);
+      target.removeEventListener('animationstart', recordAnimation, true);
+      installedTargets.delete(target);
+    },
   };
 }
-

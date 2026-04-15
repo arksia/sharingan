@@ -1,3 +1,3 @@
-import { installMainWorldRecorderRuntime } from './main-world-runtime';
+import { installOrReplaceMainWorldRecorderRuntime } from './main-world-runtime';
 
-installMainWorldRecorderRuntime(window);
+installOrReplaceMainWorldRecorderRuntime(window);

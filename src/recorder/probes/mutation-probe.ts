@@ -32,6 +32,8 @@ export interface MutationProbe {
   hydrateDetachedStylesheets(): void;
   install(): void;
   installMutationObserver(root: Element, shadowRoots: ShadowRoot[]): void;
+  stopMutationObserver(): void;
+  uninstall(): void;
 }
 
 export function toDomChangeEvidence(mutation: MutationDraft): DomChangeEvidence {
@@ -93,7 +95,7 @@ export function createMutationProbe(
     createDomInstrumentation?: typeof createDomInstrumentation;
   } = {}
 ): MutationProbe {
-  return createDomInstrumentationImpl({
+  const domInstrumentation = createDomInstrumentationImpl({
     activationTokenAttribute,
     emitter,
     getActiveActivationToken,
@@ -117,5 +119,12 @@ export function createMutationProbe(
     runtimeContextTracker,
     targetWindow,
   });
-}
 
+  return {
+    hydrateDetachedStylesheets: domInstrumentation.hydrateDetachedStylesheets,
+    install: domInstrumentation.install,
+    installMutationObserver: domInstrumentation.installMutationObserver,
+    stopMutationObserver: domInstrumentation.stopMutationObserver,
+    uninstall: domInstrumentation.uninstall,
+  };
+}

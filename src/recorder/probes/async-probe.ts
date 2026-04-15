@@ -2,6 +2,7 @@ import type { AsyncContextKind, ExecutionContextDraft } from '@/shared/types';
 import type { RecorderEmitter } from '../core/emitter';
 import {
   installSchedulerInstrumentation,
+  type SchedulerInstrumentationRestore,
   type SchedulerTarget,
 } from '../core/scheduler-instrumentation';
 import type { RuntimeContextTracker } from '../core/runtime-context';
@@ -26,6 +27,7 @@ export interface AsyncProbe {
     emitter: RecorderEmitter;
     runtimeContextTracker: RuntimeContextTracker;
   }): void;
+  uninstall(): void;
 }
 
 export function toTaskEvidence(context: ExecutionContextDraft): TaskEvidence | null {
@@ -77,6 +79,8 @@ export function createAsyncProbe(
     installSchedulerInstrumentation?: typeof installSchedulerInstrumentation;
   } = {}
 ): AsyncProbe {
+  let restoreSchedulerInstrumentation: SchedulerInstrumentationRestore | null = null;
+
   const handleContext = (activationToken: string, context: ExecutionContextDraft): void => {
     const evidence = toTaskEvidence(context);
     if (evidence) {
@@ -88,7 +92,11 @@ export function createAsyncProbe(
     handleContext,
 
     install({ emitter, runtimeContextTracker }): void {
-      installSchedulerInstrumentationImpl({
+      if (restoreSchedulerInstrumentation) {
+        return;
+      }
+
+      restoreSchedulerInstrumentation = installSchedulerInstrumentationImpl({
         emitter,
         getNextContextId,
         nativeMessagePort,
@@ -103,6 +111,10 @@ export function createAsyncProbe(
         schedulerTarget,
       });
     },
+
+    uninstall(): void {
+      restoreSchedulerInstrumentation?.();
+      restoreSchedulerInstrumentation = null;
+    },
   };
 }
-

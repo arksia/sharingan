@@ -53,6 +53,9 @@ export interface InstallRecorderRuntimeOptions {
 
 export interface RecordingWindowRuntime {
   install(): void;
+  activate(root: Element, activationToken: string): void;
+  deactivate(): void;
+  dispose(): void;
 }
 
 interface RecordingWindowRuntimeDependencies {
@@ -97,6 +100,7 @@ interface RecorderFlowRuntime
     StylesheetRuleProbeRuntime,
     ComputedStyleProbeRuntime,
     MotionProbeRuntime {
+  deactivate(): void;
   reset(activationToken: string): void;
   snapshot(): FlowGraphSnapshot;
 }
@@ -287,6 +291,10 @@ function createRecorderFlowRuntime({
   };
 
   return {
+    deactivate(): void {
+      activeActivationToken = null;
+    },
+
     recordEventEvidence(activationToken: string, evidence: EventEvidence): void {
       if (!activeActivationToken || activationToken !== activeActivationToken) {
         return;
@@ -537,7 +545,7 @@ function createRecorderFlowRuntime({
   };
 }
 
-function installRecordingWindowRuntime(
+function createInstalledRecordingWindowRuntime(
   targetWindow: Window = window,
   {
     activationTokenAttribute = 'data-sharingan-activation-token',
@@ -545,12 +553,18 @@ function installRecordingWindowRuntime(
     rootCaptureActivateEvent = 'sharingan:activate-root-capture',
   }: InstallRecorderRuntimeOptions = {},
   dependencies: ResolvedRecordingWindowRuntimeDependencies
-): void {
+): {
+  activate: (root: Element, activationToken: string) => void;
+  deactivate: () => void;
+  dispose: () => void;
+  getFlowSnapshot: () => FlowGraphSnapshot;
+} {
+  let activeActivationEpoch = 0;
   let contextIndex = 0;
   let rootEventIndex = 0;
   let activeActivationToken: string | null = null;
-  let rootEventListenersInstalled = false;
-  const installedShadowRootListeners = new WeakSet<ShadowRoot>();
+  const installedListenerTargets = new Set<Document | ShadowRoot>();
+  let disposed = false;
 
   const getNextContextId = (): string => {
     contextIndex += 1;
@@ -593,18 +607,6 @@ function installRecordingWindowRuntime(
           nativePromiseThen.call(Promise.resolve(), callback);
         };
 
-  const recorderWindow = targetWindow as Window & {
-    __SHARINGAN_MAIN_WORLD_RECORDER__?: {
-      document?: Document;
-      getFlowSnapshot?: () => FlowGraphSnapshot;
-      installed: boolean;
-    };
-  };
-  const existingRecorder = recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__;
-  if (existingRecorder?.installed && existingRecorder.document === targetWindow.document) {
-    return;
-  }
-
   const emitter = dependencies.createEmitter(targetWindow, mainWorldMessageSource);
   const nodeRegistry = dependencies.createNodeRegistry();
   const flowRuntime = createRecorderFlowRuntime({
@@ -612,15 +614,13 @@ function installRecordingWindowRuntime(
     getDomTreeSnapshot: nodeRegistry.snapshotDomTree,
     getNodeById: nodeRegistry.getNode,
   });
-  recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__ = {
-    installed: true,
-    document: targetWindow.document,
-    getFlowSnapshot: () => flowRuntime.snapshot(),
-  };
 
   const observedScope = dependencies.createObservedScope(nodeRegistry);
   const runtimeContextTracker = dependencies.createRuntimeContextTracker({
     emitContexts: emitter.emitContexts,
+    getCurrentActivationEpoch: () => activeActivationEpoch,
+    isActivationActive: (activationToken, activationEpoch) =>
+      activeActivationToken === activationToken && activeActivationEpoch === activationEpoch,
     queueMicrotask: nativeQueueMicrotask,
     setTimeout: nativeSetTimeout,
   });
@@ -717,51 +717,101 @@ function installRecordingWindowRuntime(
   mutationProbe.install();
   mutationProbe.hydrateDetachedStylesheets();
 
-  targetWindow.document.addEventListener(
-    rootCaptureActivateEvent,
-    (event) => {
-      const activatedRoot = event.target;
-      if (!(activatedRoot instanceof Element)) {
-        return;
+  const activate = (activatedRoot: Element, activationToken: string): void => {
+    if (disposed) {
+      return;
+    }
+
+    mutationProbe.hydrateDetachedStylesheets();
+
+    activeActivationEpoch += 1;
+    activeActivationToken = activationToken;
+    runtimeContextTracker.reset();
+    flowRuntime.reset(activationToken);
+    const observedRoots = nodeRegistry.activate(activatedRoot);
+    const shadowRoots = nodeRegistry.getObservedShadowRoots();
+    const nextShadowRoots = new Set(shadowRoots);
+
+    Array.from(installedListenerTargets).forEach((target) => {
+      if (target instanceof ShadowRoot && !nextShadowRoots.has(target)) {
+        eventProbe.uninstallRootEventListeners(target);
+        motionProbe.uninstallRootListeners(target);
+        installedListenerTargets.delete(target);
       }
+    });
 
-      const detail = (event as CustomEvent<{ activationToken?: string } | string>).detail;
-      const activationToken =
-        (typeof detail === 'string' ? detail : detail?.activationToken) ??
-        activatedRoot.getAttribute(activationTokenAttribute);
-      if (!activationToken) {
-        return;
+    shadowRoots.forEach((shadowRoot) => {
+      if (!installedListenerTargets.has(shadowRoot)) {
+        eventProbe.installRootEventListeners(shadowRoot);
+        motionProbe.installRootListeners(shadowRoot);
+        installedListenerTargets.add(shadowRoot);
       }
+    });
 
-      mutationProbe.hydrateDetachedStylesheets();
+    mutationProbe.installMutationObserver(activatedRoot, shadowRoots);
 
-      activeActivationToken = activationToken;
-      runtimeContextTracker.reset();
-      flowRuntime.reset(activationToken);
-      const observedRoots = nodeRegistry.activate(activatedRoot);
-      const shadowRoots = nodeRegistry.getObservedShadowRoots();
+    if (!installedListenerTargets.has(targetWindow.document)) {
+      eventProbe.installRootEventListeners(targetWindow.document);
+      motionProbe.installRootListeners(targetWindow.document);
+      installedListenerTargets.add(targetWindow.document);
+    }
 
-      shadowRoots.forEach((shadowRoot) => {
-        if (!installedShadowRootListeners.has(shadowRoot)) {
-          eventProbe.installRootEventListeners(shadowRoot);
-          motionProbe.installRootListeners(shadowRoot);
-          installedShadowRootListeners.add(shadowRoot);
-        }
-      });
+    emitter.emitReady(activationToken);
+    emitter.emitObservedRoots(activationToken, observedRoots);
+  };
 
-      mutationProbe.installMutationObserver(activatedRoot, shadowRoots);
+  const handleRootCaptureActivate = (event: Event): void => {
+    const activatedRoot = event.target;
+    if (!(activatedRoot instanceof Element)) {
+      return;
+    }
 
-      if (!rootEventListenersInstalled) {
-        eventProbe.installRootEventListeners(targetWindow.document);
-        motionProbe.installRootListeners(targetWindow.document);
-        rootEventListenersInstalled = true;
-      }
+    const detail = (event as CustomEvent<{ activationToken?: string } | string>).detail;
+    const activationToken =
+      (typeof detail === 'string' ? detail : detail?.activationToken) ??
+      activatedRoot.getAttribute(activationTokenAttribute);
+    if (!activationToken) {
+      return;
+    }
 
-      emitter.emitReady(activationToken);
-      emitter.emitObservedRoots(activationToken, observedRoots);
-    },
-    true
-  );
+    activate(activatedRoot, activationToken);
+  };
+
+  targetWindow.document.addEventListener(rootCaptureActivateEvent, handleRootCaptureActivate, true);
+
+  const deactivate = (): void => {
+    activeActivationToken = null;
+    flowRuntime.deactivate();
+    mutationProbe.stopMutationObserver();
+  };
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+
+    deactivate();
+    disposed = true;
+    asyncProbe.uninstall();
+    mutationProbe.uninstall();
+    installedListenerTargets.forEach((target) => {
+      eventProbe.uninstallRootEventListeners(target);
+      motionProbe.uninstallRootListeners(target);
+    });
+    installedListenerTargets.clear();
+    targetWindow.document.removeEventListener(
+      rootCaptureActivateEvent,
+      handleRootCaptureActivate,
+      true
+    );
+  };
+
+  return {
+    activate,
+    deactivate,
+    dispose,
+    getFlowSnapshot: () => flowRuntime.snapshot(),
+  };
 }
 
 export function createRecordingWindowRuntime(
@@ -789,9 +839,30 @@ export function createRecordingWindowRuntime(
       installSchedulerInstrumentation,
   }: RecordingWindowRuntimeDependencies = {}
 ): RecordingWindowRuntime {
-  return {
+  const recorderWindow = targetWindow as Window & {
+    __SHARINGAN_MAIN_WORLD_RECORDER__?: {
+      document?: Document;
+      getFlowSnapshot?: () => FlowGraphSnapshot;
+      installed: boolean;
+      runtime?: RecordingWindowRuntime;
+    };
+  };
+  let installedRuntime:
+    | {
+        activate: (root: Element, activationToken: string) => void;
+        deactivate: () => void;
+        dispose: () => void;
+        getFlowSnapshot: () => FlowGraphSnapshot;
+      }
+    | null = null;
+
+  const runtime: RecordingWindowRuntime = {
     install(): void {
-      installRecordingWindowRuntime(
+      if (installedRuntime) {
+        return;
+      }
+
+      installedRuntime = createInstalledRecordingWindowRuntime(
         targetWindow,
         {
           activationTokenAttribute,
@@ -815,8 +886,34 @@ export function createRecordingWindowRuntime(
           installSchedulerInstrumentation: installSchedulerInstrumentationImpl,
         }
       );
+
+      recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__ = {
+        installed: true,
+        document: targetWindow.document,
+        runtime,
+        getFlowSnapshot: installedRuntime.getFlowSnapshot,
+      };
+    },
+
+    activate(root: Element, activationToken: string): void {
+      runtime.install();
+      installedRuntime?.activate(root, activationToken);
+    },
+
+    deactivate(): void {
+      installedRuntime?.deactivate();
+    },
+
+    dispose(): void {
+      installedRuntime?.dispose();
+      installedRuntime = null;
+      if (recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__?.runtime === runtime) {
+        delete recorderWindow.__SHARINGAN_MAIN_WORLD_RECORDER__;
+      }
     },
   };
+
+  return runtime;
 }
 
 export function installMainWorldRecorderRuntime(

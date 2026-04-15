@@ -62,7 +62,14 @@ export function createDomInstrumentation({
     'transform',
   ] as const;
   let activeMutationObserver: MutationObserver | null = null;
-  const detachedStylesheetBackings = new WeakMap<HTMLStyleElement, HTMLStyleElement>();
+  let restorePatchedDomApis: (() => void) | null = null;
+  const detachedStylesheetBackings = new Map<
+    HTMLStyleElement,
+    {
+      backingStyle: HTMLStyleElement;
+      originalSheetDescriptor?: PropertyDescriptor;
+    }
+  >();
   // CSSOM writes already emit inline style evidence, so the mirrored attribute record should be skipped once.
   const pendingInlineStyleMutationSkips = new Map<Element, number>();
 
@@ -387,7 +394,10 @@ export function createDomInstrumentation({
         const backingStyle = document.createElement('style');
         backingStyle.textContent = node.textContent;
         document.head.appendChild(backingStyle);
-        detachedStylesheetBackings.set(node, backingStyle);
+        detachedStylesheetBackings.set(node, {
+          backingStyle,
+          originalSheetDescriptor: Object.getOwnPropertyDescriptor(node, 'sheet'),
+        });
 
         Object.defineProperty(node, 'sheet', {
           configurable: true,
@@ -397,6 +407,12 @@ export function createDomInstrumentation({
     },
 
     install(): void {
+      if (restorePatchedDomApis) {
+        return;
+      }
+
+      const restoreCallbacks: Array<() => void> = [];
+
       if (nativeCssStyleDeclaration) {
         const nativeSetProperty = nativeCssStyleDeclaration.prototype.setProperty;
         const nativeRemoveProperty = nativeCssStyleDeclaration.prototype.removeProperty;
@@ -406,6 +422,14 @@ export function createDomInstrumentation({
         );
         const nativeGetCssText = cssTextDescriptor?.get;
         const nativeSetCssText = cssTextDescriptor?.set;
+
+        restoreCallbacks.push(() => {
+          nativeCssStyleDeclaration.prototype.setProperty = nativeSetProperty;
+          nativeCssStyleDeclaration.prototype.removeProperty = nativeRemoveProperty;
+          if (cssTextDescriptor) {
+            Object.defineProperty(nativeCssStyleDeclaration.prototype, 'cssText', cssTextDescriptor);
+          }
+        });
 
         nativeCssStyleDeclaration.prototype.setProperty = function setPropertyWithAttribution(
           this: CSSStyleDeclaration,
@@ -605,6 +629,11 @@ export function createDomInstrumentation({
         const nativeInsertRule = nativeCssStyleSheet.prototype.insertRule;
         const nativeDeleteRule = nativeCssStyleSheet.prototype.deleteRule;
 
+        restoreCallbacks.push(() => {
+          nativeCssStyleSheet.prototype.insertRule = nativeInsertRule;
+          nativeCssStyleSheet.prototype.deleteRule = nativeDeleteRule;
+        });
+
         nativeCssStyleSheet.prototype.insertRule = function insertRuleWithAttribution(
           this: CSSStyleSheet,
           rule: string,
@@ -657,6 +686,11 @@ export function createDomInstrumentation({
       if (nativeElement) {
         const nativeSetAttribute = nativeElement.prototype.setAttribute;
         const nativeRemoveAttribute = nativeElement.prototype.removeAttribute;
+
+        restoreCallbacks.push(() => {
+          nativeElement.prototype.setAttribute = nativeSetAttribute;
+          nativeElement.prototype.removeAttribute = nativeRemoveAttribute;
+        });
 
         nativeElement.prototype.setAttribute = function setAttributeWithComputedDiff(
           this: Element,
@@ -717,6 +751,13 @@ export function createDomInstrumentation({
         const nativeRemove = nativeDomTokenList.prototype.remove;
         const nativeToggle = nativeDomTokenList.prototype.toggle;
         const nativeReplace = nativeDomTokenList.prototype.replace;
+
+        restoreCallbacks.push(() => {
+          nativeDomTokenList.prototype.add = nativeAdd;
+          nativeDomTokenList.prototype.remove = nativeRemove;
+          nativeDomTokenList.prototype.toggle = nativeToggle;
+          nativeDomTokenList.prototype.replace = nativeReplace;
+        });
 
         nativeDomTokenList.prototype.add = function addWithComputedDiff(
           this: DOMTokenList,
@@ -806,6 +847,12 @@ export function createDomInstrumentation({
           return result;
         };
       }
+
+      restorePatchedDomApis = (): void => {
+        for (let index = restoreCallbacks.length - 1; index >= 0; index -= 1) {
+          restoreCallbacks[index]?.();
+        }
+      };
     },
 
     installMutationObserver(root: Element, shadowRoots: ShadowRoot[]): void {
@@ -860,6 +907,26 @@ export function createDomInstrumentation({
 
       activeMutationObserver = observer;
     },
+
+    stopMutationObserver(): void {
+      activeMutationObserver?.disconnect();
+      activeMutationObserver = null;
+    },
+
+    uninstall(): void {
+      activeMutationObserver?.disconnect();
+      activeMutationObserver = null;
+      detachedStylesheetBackings.forEach(({ backingStyle, originalSheetDescriptor }, node) => {
+        backingStyle.remove();
+        if (originalSheetDescriptor) {
+          Object.defineProperty(node, 'sheet', originalSheetDescriptor);
+        } else {
+          delete (node as HTMLStyleElement & { sheet?: CSSStyleSheet | null }).sheet;
+        }
+      });
+      detachedStylesheetBackings.clear();
+      restorePatchedDomApis?.();
+      restorePatchedDomApis = null;
+    },
   };
 }
-

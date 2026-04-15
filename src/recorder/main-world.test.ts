@@ -2,6 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  createMainWorldRecorderRuntime,
+  installOrReplaceMainWorldRecorderRuntime,
   MAIN_WORLD_MESSAGE_SOURCE,
   ROOT_CAPTURE_ACTIVATE_EVENT,
   collectObservedRoots,
@@ -52,6 +54,19 @@ function createTestWindow(): Window {
   } as unknown as Window;
 }
 
+function snapshotPatchedRuntimeSurface() {
+  return {
+    setProperty: CSSStyleDeclaration.prototype.setProperty,
+    removeProperty: CSSStyleDeclaration.prototype.removeProperty,
+    cssText: Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText'),
+    setAttribute: Element.prototype.setAttribute,
+    removeAttribute: Element.prototype.removeAttribute,
+    promiseThen: Promise.prototype.then,
+    promiseCatch: Promise.prototype.catch,
+    promiseFinally: Promise.prototype.finally,
+  };
+}
+
 function getFlowSnapshot(targetWindow: Window) {
   const recorder = (
     targetWindow as Window & {
@@ -86,6 +101,426 @@ afterEach(() => {
 });
 
 describe('installMainWorldRecorder', () => {
+  it('does not install duplicate listeners when install runs twice on one runtime', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.install();
+    postMessage.mockClear();
+
+    runtime.activate(selectedRoot, 'activation-install-twice');
+
+    const readyMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_READY');
+
+    expect(readyMessages).toHaveLength(1);
+  });
+
+  it('resets active root on deactivate so no root events are emitted', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.activate(selectedRoot, 'activation-deactivate');
+    postMessage.mockClear();
+
+    runtime.deactivate();
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+
+    const rootEventMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_ROOT_EVENTS');
+
+    expect(rootEventMessages).toHaveLength(0);
+  });
+
+  it('cleans up listeners and singleton marker on dispose', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    selectedRoot.id = 'selected-root';
+    selectedRoot.setAttribute('data-sharingan-activation-token', 'activation-disposed');
+    testDocument.body.appendChild(selectedRoot);
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.dispose();
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+      })
+    );
+
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(
+      (
+        testWindow as Window & {
+          __SHARINGAN_MAIN_WORLD_RECORDER__?: unknown;
+        }
+      ).__SHARINGAN_MAIN_WORLD_RECORDER__
+    ).toBeUndefined();
+  });
+
+  it('removes installed document and shadow-root listeners on dispose', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const host = testDocument.createElement('card-panel');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    shadowRoot.innerHTML = '<button>Open</button>';
+    selectedRoot.appendChild(host);
+    testDocument.body.appendChild(selectedRoot);
+
+    const documentRemoveEventListener = vi.spyOn(testDocument, 'removeEventListener');
+    const shadowRemoveEventListener = vi.spyOn(shadowRoot, 'removeEventListener');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.activate(selectedRoot, 'activation-dispose-remove-listeners');
+    runtime.dispose();
+
+    expect(documentRemoveEventListener).toHaveBeenCalledWith('click', expect.any(Function), true);
+    expect(documentRemoveEventListener).toHaveBeenCalledWith(
+      'transitionrun',
+      expect.any(Function),
+      true
+    );
+    expect(documentRemoveEventListener).toHaveBeenCalledWith(
+      'animationstart',
+      expect.any(Function),
+      true
+    );
+    expect(shadowRemoveEventListener).toHaveBeenCalledWith('click', expect.any(Function), true);
+    expect(shadowRemoveEventListener).toHaveBeenCalledWith(
+      'transitionrun',
+      expect.any(Function),
+      true
+    );
+    expect(shadowRemoveEventListener).toHaveBeenCalledWith(
+      'animationstart',
+      expect.any(Function),
+      true
+    );
+  });
+
+  it('removes shadow-root listeners that are no longer observed after activation switch', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+
+    const firstRoot = testDocument.createElement('section');
+    const firstHost = testDocument.createElement('card-panel');
+    const firstShadowRoot = firstHost.attachShadow({ mode: 'open' });
+    firstShadowRoot.innerHTML = '<button>First</button>';
+    firstRoot.appendChild(firstHost);
+
+    const secondRoot = testDocument.createElement('section');
+    const secondHost = testDocument.createElement('profile-panel');
+    secondHost.attachShadow({ mode: 'open' }).innerHTML = '<button>Second</button>';
+    secondRoot.appendChild(secondHost);
+
+    testDocument.body.append(firstRoot, secondRoot);
+
+    const firstShadowRemoveEventListener = vi.spyOn(firstShadowRoot, 'removeEventListener');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.activate(firstRoot, 'activation-shadow-switch-a');
+    runtime.activate(secondRoot, 'activation-shadow-switch-b');
+
+    expect(firstShadowRemoveEventListener).toHaveBeenCalledWith(
+      'click',
+      expect.any(Function),
+      true
+    );
+    expect(firstShadowRemoveEventListener).toHaveBeenCalledWith(
+      'transitionrun',
+      expect.any(Function),
+      true
+    );
+    expect(firstShadowRemoveEventListener).toHaveBeenCalledWith(
+      'animationstart',
+      expect.any(Function),
+      true
+    );
+  });
+
+  it('disconnects the active mutation observer without creating a replacement on dispose', () => {
+    const nativeMutationObserver = globalThis.MutationObserver;
+    let createdObservers = 0;
+    let disconnectedObservers = 0;
+
+    class TrackingMutationObserver {
+      constructor(_callback: MutationCallback) {
+        createdObservers += 1;
+      }
+
+      observe(): void {}
+
+      disconnect(): void {
+        disconnectedObservers += 1;
+      }
+    }
+
+    Object.assign(globalThis, {
+      MutationObserver: TrackingMutationObserver as unknown as typeof MutationObserver,
+    });
+
+    try {
+      const testWindow = createTestWindow();
+      const selectedRoot = testWindow.document.createElement('section');
+      testWindow.document.body.appendChild(selectedRoot);
+      const runtime = createMainWorldRecorderRuntime(testWindow);
+
+      runtime.install();
+      runtime.activate(selectedRoot, 'activation-dispose-mutation-observer');
+      const createdAfterActivate = createdObservers;
+
+      runtime.dispose();
+
+      expect(disconnectedObservers).toBe(1);
+      expect(createdObservers).toBe(createdAfterActivate);
+    } finally {
+      Object.assign(globalThis, {
+        MutationObserver: nativeMutationObserver,
+      });
+    }
+  });
+
+  it('restores DOM and scheduler prototype patches on dispose', () => {
+    const nativeSurface = snapshotPatchedRuntimeSurface();
+    const testWindow = createTestWindow();
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+
+    expect(CSSStyleDeclaration.prototype.setProperty).not.toBe(nativeSurface.setProperty);
+    expect(Promise.prototype.then).not.toBe(nativeSurface.promiseThen);
+
+    runtime.dispose();
+
+    expect(CSSStyleDeclaration.prototype.setProperty).toBe(nativeSurface.setProperty);
+    expect(CSSStyleDeclaration.prototype.removeProperty).toBe(nativeSurface.removeProperty);
+    expect(Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')).toEqual(
+      nativeSurface.cssText
+    );
+    expect(Element.prototype.setAttribute).toBe(nativeSurface.setAttribute);
+    expect(Element.prototype.removeAttribute).toBe(nativeSurface.removeAttribute);
+    expect(Promise.prototype.then).toBe(nativeSurface.promiseThen);
+    expect(Promise.prototype.catch).toBe(nativeSurface.promiseCatch);
+    expect(Promise.prototype.finally).toBe(nativeSurface.promiseFinally);
+  });
+
+  it('restores native patches before reinstalling on runtime replacement', () => {
+    const nativeSurface = snapshotPatchedRuntimeSurface();
+    const testWindow = createTestWindow();
+
+    const firstRuntime = installOrReplaceMainWorldRecorderRuntime(testWindow);
+    const firstInstalledThen = Promise.prototype.then;
+    const firstInstalledSetProperty = CSSStyleDeclaration.prototype.setProperty;
+
+    expect(firstInstalledThen).not.toBe(nativeSurface.promiseThen);
+    expect(firstInstalledSetProperty).not.toBe(nativeSurface.setProperty);
+
+    const secondRuntime = installOrReplaceMainWorldRecorderRuntime(testWindow);
+
+    expect(secondRuntime).not.toBe(firstRuntime);
+    expect(Promise.prototype.then).not.toBe(nativeSurface.promiseThen);
+    expect(CSSStyleDeclaration.prototype.setProperty).not.toBe(nativeSurface.setProperty);
+    expect(Promise.prototype.then).not.toBe(firstInstalledThen);
+    expect(CSSStyleDeclaration.prototype.setProperty).not.toBe(firstInstalledSetProperty);
+
+    secondRuntime.dispose();
+
+    expect(Promise.prototype.then).toBe(nativeSurface.promiseThen);
+    expect(CSSStyleDeclaration.prototype.setProperty).toBe(nativeSurface.setProperty);
+  });
+
+  it('does not emit window updates from queued async callbacks after dispose', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      testWindow.setTimeout(() => undefined, 0);
+    });
+
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    runtime.install();
+    runtime.activate(selectedRoot, 'activation-dispose-queued-timeout');
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    postMessage.mockClear();
+
+    runtime.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const windowUpdateMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_WINDOW_UPDATE');
+
+    expect(windowUpdateMessages).toHaveLength(0);
+  });
+
+  it('does not emit async contexts from queued callbacks after dispose', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      testWindow.setTimeout(() => undefined, 0);
+    });
+
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    runtime.install();
+    runtime.activate(selectedRoot, 'activation-dispose-queued-context');
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    postMessage.mockClear();
+
+    runtime.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const contextMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_CONTEXTS');
+
+    expect(contextMessages).toHaveLength(0);
+  });
+
+  it('removes detached stylesheet hydration backings and sheet overrides on dispose', () => {
+    const testWindow = createTestWindow();
+    const detachedStyle = testWindow.document.createElement('style');
+    detachedStyle.textContent = '.__detached-hydration-test__ { color: rgb(1, 2, 3); }';
+    testWindow.document.head?.appendChild(detachedStyle);
+
+    const beforeHeadStyleCount = document.head?.querySelectorAll('style').length ?? 0;
+    const beforeOwnSheetDescriptor = Object.getOwnPropertyDescriptor(detachedStyle, 'sheet');
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+
+    const hydratedOwnSheetDescriptor = Object.getOwnPropertyDescriptor(detachedStyle, 'sheet');
+    const hydratedHeadStyleCount = document.head?.querySelectorAll('style').length ?? 0;
+
+    expect(beforeOwnSheetDescriptor).toBeUndefined();
+    expect(hydratedOwnSheetDescriptor).toBeDefined();
+    expect(hydratedHeadStyleCount).toBe(beforeHeadStyleCount + 1);
+
+    runtime.dispose();
+
+    expect(Object.getOwnPropertyDescriptor(detachedStyle, 'sheet')).toBeUndefined();
+    expect(document.head?.querySelectorAll('style').length ?? 0).toBe(beforeHeadStyleCount);
+  });
+
+  it('does not install a second recorder over a legacy singleton marker on the same document', () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    const addEventListener = vi.spyOn(testDocument, 'addEventListener');
+    const legacyMarker = {
+      installed: true,
+      document: testDocument,
+      getFlowSnapshot: vi.fn(),
+    };
+
+    (
+      testWindow as Window & {
+        __SHARINGAN_MAIN_WORLD_RECORDER__?: unknown;
+      }
+    ).__SHARINGAN_MAIN_WORLD_RECORDER__ = legacyMarker;
+
+    const runtime = installOrReplaceMainWorldRecorderRuntime(testWindow);
+    runtime.activate(testDocument.createElement('section'), 'activation-legacy-noop');
+
+    expect(runtime).toBeDefined();
+    expect(addEventListener).not.toHaveBeenCalledWith(
+      ROOT_CAPTURE_ACTIVATE_EVENT,
+      expect.any(Function),
+      true
+    );
+    expect(
+      (
+        testWindow as Window & {
+          __SHARINGAN_MAIN_WORLD_RECORDER__?: unknown;
+        }
+      ).__SHARINGAN_MAIN_WORLD_RECORDER__
+    ).toBe(legacyMarker);
+  });
+
+  it('does not append stale timeout tasks after same-token reactivation', async () => {
+    const testWindow = createTestWindow() as Window & {
+      setTimeout: Window['setTimeout'];
+      queueMicrotask: Window['queueMicrotask'];
+    };
+    testWindow.setTimeout = globalThis.setTimeout.bind(globalThis);
+    testWindow.queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
+    const { document: testDocument } = testWindow;
+    const firstRoot = testDocument.createElement('section');
+    const firstButton = testDocument.createElement('button');
+    firstRoot.appendChild(firstButton);
+    const secondRoot = testDocument.createElement('section');
+    testDocument.body.append(firstRoot, secondRoot);
+
+    firstButton.addEventListener('click', () => {
+      testWindow.setTimeout(() => undefined, 0);
+    });
+
+    const runtime = createMainWorldRecorderRuntime(testWindow);
+
+    runtime.install();
+    runtime.activate(firstRoot, 'activation-same-token');
+    firstButton.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    runtime.activate(secondRoot, 'activation-same-token');
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const snapshot = getFlowSnapshot(testWindow);
+    expect(snapshot.nodes).toEqual([]);
+    expect(snapshot.edges).toEqual([]);
+  });
+
   it('installs the runtime directly on the target window', () => {
     const testWindow = createTestWindow();
     const { document: testDocument } = testWindow;

@@ -23,6 +23,7 @@ export function createEventWiring({
   runtimeContextTracker: RuntimeContextTracker;
 }) {
   const handledEvents = new WeakSet<Event>();
+  const installedTargets = new Set<Document | ShadowRoot>();
 
   const isEventInScope = (event: Event): boolean => {
     const activeRoot = nodeRegistry.getActiveRoot();
@@ -86,10 +87,25 @@ export function createEventWiring({
     handleRootEvent,
 
     installRootEventListeners(target: Document | ShadowRoot): void {
+      if (installedTargets.has(target)) {
+        return;
+      }
+
       rootEventTypes.forEach((type) => {
         target.addEventListener(type, handleRootEvent, true);
       });
+      installedTargets.add(target);
+    },
+
+    uninstallRootEventListeners(target: Document | ShadowRoot): void {
+      if (!installedTargets.has(target)) {
+        return;
+      }
+
+      rootEventTypes.forEach((type) => {
+        target.removeEventListener(type, handleRootEvent, true);
+      });
+      installedTargets.delete(target);
     },
   };
 }
-
