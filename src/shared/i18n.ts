@@ -57,7 +57,7 @@ const messages = {
     'session.recorder.connected': 'Main World connected',
     'session.recorder.waiting': 'Waiting for injection',
     'session.targetRoot.none': 'No target root selected',
-    'session.selectorPreview.none': 'Use the popup to choose a root on the active page.',
+    'session.selectorPreview.none': 'Choose a target in DevTools to start recording.',
     'session.status.idle': 'Idle',
     'session.status.selecting': 'Picking',
     'session.status.recording': 'Recording',
@@ -179,7 +179,7 @@ const messages = {
     'session.recorder.connected': 'Main World 已连接',
     'session.recorder.waiting': '等待注入',
     'session.targetRoot.none': '尚未选择目标 Root',
-    'session.selectorPreview.none': '请在 popup 中选择当前页面里的一个 Root。',
+    'session.selectorPreview.none': '请先在 DevTools 中选择一个目标，再开始录制。',
     'session.status.idle': '空闲',
     'session.status.selecting': '选择中',
     'session.status.recording': '记录中',
@@ -307,8 +307,10 @@ export function formatSessionStatus(
   translator: UiTranslator
 ): string {
   switch (status) {
-    case 'selecting':
+    case 'selecting-root':
       return translator.t('session.status.selecting');
+    case 'root-selected':
+      return translator.t('session.stage.awaitingRecorder');
     case 'recording':
       return translator.t('session.status.recording');
     case 'stopped':

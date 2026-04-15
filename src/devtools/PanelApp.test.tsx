@@ -18,7 +18,9 @@ vi.mock('@/shared/messaging', () => ({
 
 import PanelApp from './PanelApp';
 
-function createSnapshot(): SessionStatusSnapshot {
+function createSnapshot(
+  overrides: Partial<SessionStatusSnapshot> = {}
+): SessionStatusSnapshot {
   return {
     session: {
       sessionId: 'session-1',
@@ -168,6 +170,7 @@ function createSnapshot(): SessionStatusSnapshot {
         },
       ],
     },
+    ...overrides,
   };
 }
 
@@ -189,6 +192,62 @@ describe('PanelApp', () => {
     });
     container.remove();
     vi.clearAllMocks();
+  });
+
+  function getButton(label: string): HTMLButtonElement | undefined {
+    return Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes(label)
+    );
+  }
+
+  it('shows the idle state before a root is selected', async () => {
+    sendToBackgroundMock.mockResolvedValueOnce(
+      createSnapshot({
+        session: null,
+        recordingWindow: null,
+      })
+    );
+
+    await act(async () => {
+      root.render(<PanelApp />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Choose a page target to begin recorder setup.');
+    expect(container.textContent).not.toContain('The target is selected. Start recording when you are ready.');
+    expect(getButton('Pick Target')?.disabled).toBe(false);
+    expect(getButton('Start Recording')?.disabled).toBe(true);
+    expect(getButton('Stop')?.disabled).toBe(true);
+  });
+
+  it('shows the root-selected state after target pick and before recording', async () => {
+    sendToBackgroundMock.mockResolvedValueOnce(
+      createSnapshot({
+        session: {
+          sessionId: 'session-1',
+          tabId: 7,
+          status: 'root-selected',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'planned',
+        },
+        recordingWindow: null,
+      })
+    );
+
+    await act(async () => {
+      root.render(<PanelApp />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Ready To Record');
+    expect(container.textContent).toContain('The target is selected. Start recording when you are ready.');
+    expect(getButton('Pick Target')?.disabled).toBe(false);
+    expect(getButton('Start Recording')?.disabled).toBe(false);
+    expect(getButton('Stop')?.disabled).toBe(false);
   });
 
   it('renders derived class-change details after clicking a timeline item', async () => {
@@ -242,14 +301,28 @@ describe('PanelApp', () => {
   });
 
   it('sends devtools recorder commands from the header controls', async () => {
+    sendToBackgroundMock.mockResolvedValueOnce(
+      createSnapshot({
+        session: {
+          sessionId: 'session-1',
+          tabId: 7,
+          status: 'root-selected',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'planned',
+        },
+        recordingWindow: null,
+      })
+    );
+
     await act(async () => {
       root.render(<PanelApp />);
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    const buttons = Array.from(container.querySelectorAll('button'));
-    const startButton = buttons.find((button) => button.textContent?.includes('Start Recording'));
+    const startButton = getButton('Start Recording');
     expect(startButton).not.toBeUndefined();
 
     await act(async () => {

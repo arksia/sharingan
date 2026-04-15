@@ -362,7 +362,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-1',
           tabId: 2,
-          status: 'picking',
+          status: 'selecting-root',
           startedAt: 1,
           instrumentationHealth: 'selection-only',
         },
@@ -372,12 +372,12 @@ describe('buildSessionViewModel', () => {
     expect(picking.stageLabel).toBe('Picking Target');
     expect(picking.stageDescription).toContain('target element');
 
-    const standby = buildSessionViewModel(
+    const rootSelected = buildSessionViewModel(
       createSnapshot({
         session: {
           sessionId: 'session-1',
           tabId: 2,
-          status: 'standby',
+          status: 'root-selected',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -386,8 +386,8 @@ describe('buildSessionViewModel', () => {
       }),
       translator
     );
-    expect(standby.stageLabel).toBe('Ready To Record');
-    expect(standby.scopeLabel).toBe('Target root only');
+    expect(rootSelected.stageLabel).toBe('Ready To Record');
+    expect(rootSelected.scopeLabel).toBe('Target root only');
 
     const recording = buildSessionViewModel(
       createSnapshot({
@@ -423,12 +423,12 @@ describe('buildSessionViewModel', () => {
     expect(recording.scopeLabel).toBe('1 target + 2 shadow roots');
     expect(recording.recorderLabel).toBe('Main World connected');
 
-    const ready = buildSessionViewModel(
+    const stopped = buildSessionViewModel(
       createSnapshot({
         session: {
           sessionId: 'session-1',
           tabId: 2,
-          status: 'ready',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -439,8 +439,8 @@ describe('buildSessionViewModel', () => {
       translator
     );
 
-    expect(ready.stageLabel).toBe('Recording Ready');
-    expect(ready.stageDescription).toContain('Review the captured changes');
+    expect(stopped.stageLabel).toBe('Session Stopped');
+    expect(stopped.stageDescription).toContain('Capture is paused');
   });
 
   it('localizes session view strings for zh-CN', () => {
@@ -450,7 +450,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-2',
           tabId: 3,
-          status: 'ready',
+          status: 'root-selected',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -474,8 +474,8 @@ describe('buildSessionViewModel', () => {
     );
 
     expect(localized.phaseLabel).toBe('录制工作区');
-    expect(localized.stageLabel).toBe('录制已就绪');
-    expect(localized.sessionStatusLabel).toBe('已就绪');
+    expect(localized.stageLabel).toBe('准备录制');
+    expect(localized.sessionStatusLabel).toBe('准备录制');
     expect(localized.scopeLabel).toBe('1 个目标 + 1 个 shadow root');
   });
 

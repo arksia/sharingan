@@ -267,26 +267,27 @@ export function buildSessionViewModel(
   let stageTone: SessionTone = 'muted';
   let stageDescription = translator.t('session.stage.idleDesc');
 
-  if (session?.status === 'picking' || session?.status === 'selecting') {
-    stageLabel = translator.t('session.stage.selecting');
-    stageTone = 'pending';
-    stageDescription = translator.t('session.stage.selectingDesc');
-  } else if (session?.status === 'standby') {
-    stageLabel = translator.t('session.stage.awaitingRecorder');
-    stageTone = 'pending';
-    stageDescription = translator.t('session.stage.awaitingRecorderDesc');
-  } else if (session?.status === 'recording') {
-    stageLabel = translator.t('session.stage.capturingTimeline');
-    stageTone = 'positive';
-    stageDescription = translator.t('session.stage.capturingTimelineDesc');
-  } else if (session?.status === 'ready') {
-    stageLabel = translator.t('session.stage.ready');
-    stageTone = 'positive';
-    stageDescription = translator.t('session.stage.readyDesc');
-  } else if (session?.status === 'stopped') {
-    stageLabel = translator.t('session.stage.stopped');
-    stageTone = 'muted';
-    stageDescription = translator.t('session.stage.stoppedDesc');
+  switch (session?.status) {
+    case 'selecting-root':
+      stageLabel = translator.t('session.stage.selecting');
+      stageTone = 'pending';
+      stageDescription = translator.t('session.stage.selectingDesc');
+      break;
+    case 'root-selected':
+      stageLabel = translator.t('session.stage.awaitingRecorder');
+      stageTone = 'pending';
+      stageDescription = translator.t('session.stage.awaitingRecorderDesc');
+      break;
+    case 'recording':
+      stageLabel = translator.t('session.stage.capturingTimeline');
+      stageTone = 'positive';
+      stageDescription = translator.t('session.stage.capturingTimelineDesc');
+      break;
+    case 'stopped':
+      stageLabel = translator.t('session.stage.stopped');
+      stageTone = 'muted';
+      stageDescription = translator.t('session.stage.stoppedDesc');
+      break;
   }
 
   return {
@@ -295,17 +296,15 @@ export function buildSessionViewModel(
     stageDescription,
     phaseLabel: formatPhaseLabel(snapshot.phaseLabel, translator),
     sessionStatusLabel:
-      session?.status === 'picking' || session?.status === 'selecting'
+      session?.status === 'selecting-root'
         ? translator.t('session.status.selecting')
-        : session?.status === 'standby'
+        : session?.status === 'root-selected'
           ? translator.t('session.stage.awaitingRecorder')
-        : session?.status === 'recording'
-          ? translator.t('session.status.recording')
-          : session?.status === 'ready'
-            ? translator.t('session.status.ready')
-          : session?.status === 'stopped'
-            ? translator.t('session.status.stopped')
-            : translator.t('session.status.idle'),
+          : session?.status === 'recording'
+            ? translator.t('session.status.recording')
+            : session?.status === 'stopped'
+              ? translator.t('session.status.stopped')
+              : translator.t('session.status.idle'),
     targetLabel: session?.targetRootLabel ?? translator.t('session.targetRoot.none'),
     selectorPreview:
       session?.targetRootSelectorPreview ?? translator.t('session.selectorPreview.none'),

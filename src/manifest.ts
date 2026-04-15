@@ -11,12 +11,11 @@ export default defineManifest({
     128: 'icons/icon128.png',
   },
   action: {
-    default_popup: 'src/popup/popup.html',
     default_icon: {
       16: 'icons/icon16.png',
       48: 'icons/icon48.png',
     },
-    default_title: 'Sharingan - Cause Analyzer',
+    default_title: 'Sharingan',
   },
   background: {
     service_worker: 'src/background/index.ts',

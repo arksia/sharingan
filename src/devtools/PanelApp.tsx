@@ -62,6 +62,12 @@ export default function PanelApp() {
     selectedNodeId,
     selectedFlowNodeId,
   });
+  const sessionStatus = snapshot.session?.status ?? 'idle';
+  const canPickTarget =
+    busyCommand === null && sessionStatus !== 'selecting-root' && sessionStatus !== 'recording';
+  const canStartRecording = busyCommand === null && sessionStatus === 'root-selected';
+  const canStopSession =
+    busyCommand === null && sessionStatus !== 'idle' && sessionStatus !== 'stopped';
 
   async function runCommand(
     command: 'pick' | 'start' | 'stop',
@@ -113,7 +119,7 @@ export default function PanelApp() {
             <button
               className="workspace-control-button"
               type="button"
-              disabled={busyCommand !== null}
+              disabled={!canPickTarget}
               onClick={() => {
                 void runCommand('pick', 'REQUEST_TARGET_SELECTION');
               }}
@@ -123,7 +129,7 @@ export default function PanelApp() {
             <button
               className="workspace-control-button"
               type="button"
-              disabled={busyCommand !== null}
+              disabled={!canStartRecording}
               onClick={() => {
                 void runCommand('start', 'START_RECORDING');
               }}
@@ -133,7 +139,7 @@ export default function PanelApp() {
             <button
               className="workspace-control-button"
               type="button"
-              disabled={busyCommand !== null}
+              disabled={!canStopSession}
               onClick={() => {
                 void runCommand('stop', 'STOP_SESSION');
               }}
