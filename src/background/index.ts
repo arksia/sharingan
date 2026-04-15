@@ -170,26 +170,22 @@ onMessage(async (message) => {
         } satisfies CommandResponse;
       }
 
-      const standbySession = await sessionStore.setStandby();
-
       await broadcastStatus();
 
       return {
         success: true,
-        session: standbySession ?? session,
+        session,
       } satisfies CommandResponse<SessionRecord>;
     }
 
     case 'START_RECORDING': {
       const session = await sessionStore.getCurrent();
-      if (!session || session.status !== 'standby' || !session.activationToken) {
+      if (!session || session.status !== 'root-selected' || !session.activationToken) {
         return {
           success: false,
-          error: 'No standby target is ready for recording.',
+          error: 'No selected target is ready for recording.',
         } satisfies CommandResponse;
       }
-
-      const recordingSession = await sessionStore.startRecording();
 
       try {
         await ensureMainWorldRecorder(session.tabId);
@@ -201,7 +197,7 @@ onMessage(async (message) => {
           }
         );
         if (isFailedCommandResponse(activationResponse)) {
-          await sessionStore.setStandby();
+          await sessionStore.stopCurrent();
           await broadcastStatus();
 
           return {
@@ -210,7 +206,7 @@ onMessage(async (message) => {
           } satisfies CommandResponse;
         }
       } catch (error) {
-        await sessionStore.setStandby();
+        await sessionStore.stopCurrent();
         await broadcastStatus();
 
         return {
@@ -221,6 +217,8 @@ onMessage(async (message) => {
               : 'Failed to inject the recorder into the target page.',
         } satisfies CommandResponse;
       }
+
+      const recordingSession = await sessionStore.startRecording();
 
       await captureRecordingWindowFrame(recordingSession ?? session);
       await broadcastStatus();

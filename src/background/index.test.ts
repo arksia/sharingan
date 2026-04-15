@@ -28,7 +28,6 @@ const createStylesheetRuleChangeRecordsMock = vi.fn();
 const sessionStore = {
   beginSelection: vi.fn(),
   setSelectedRoot: vi.fn(),
-  setStandby: vi.fn(),
   startRecording: vi.fn(),
   markRecorderBootstrapped: vi.fn(),
   appendWindowNodes: vi.fn(),
@@ -220,7 +219,20 @@ describe('background message handling', () => {
     expect(response).toEqual({ success: true });
   });
 
-  it('starts recording from a standby session and activates root capture', async () => {
+  it('does not start recording before a root is selected', async () => {
+    sessionStore.getCurrent.mockResolvedValue(createRecordingSession({ status: 'idle' }));
+
+    const response = await dispatchMessage('START_RECORDING');
+
+    expect(sessionStore.startRecording).not.toHaveBeenCalled();
+    expect(sendToTabMock).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      success: false,
+      error: 'No selected target is ready for recording.',
+    });
+  });
+
+  it('starts recording from a root-selected session and activates root capture', async () => {
     sessionStore.startRecording.mockResolvedValue(
       createRecordingSession({
         status: 'recording',
@@ -230,7 +242,7 @@ describe('background message handling', () => {
     );
     sessionStore.getCurrent.mockResolvedValue(
       createRecordingSession({
-        status: 'standby',
+        status: 'root-selected',
         targetRootLabel: 'section#app',
         targetRootSelectorPreview: 'body > section#app',
       })
@@ -317,16 +329,10 @@ describe('background message handling', () => {
     expect(response).toEqual({ success: true });
   });
 
-  it('moves the selected target into standby without activating capture immediately', async () => {
+  it('stores the selected target without activating capture immediately', async () => {
     sessionStore.setSelectedRoot.mockResolvedValue(
       createRecordingSession({
-        targetRootLabel: 'section#app',
-        targetRootSelectorPreview: 'body > section#app',
-      })
-    );
-    sessionStore.setStandby.mockResolvedValue(
-      createRecordingSession({
-        status: 'standby',
+        status: 'root-selected',
         targetRootLabel: 'section#app',
         targetRootSelectorPreview: 'body > section#app',
       })
@@ -339,23 +345,23 @@ describe('background message handling', () => {
     });
 
     expect(sendToTabMock).not.toHaveBeenCalled();
-    expect(sessionStore.setStandby).toHaveBeenCalledTimes(1);
     expect(response).toEqual({
       success: true,
       session: expect.objectContaining({
-        status: 'standby',
+        status: 'root-selected',
       }),
     });
   });
 
-  it('returns an activation error when start recording cannot activate the selected root', async () => {
+  it('stops the session when start recording cannot activate the selected root', async () => {
     sessionStore.getCurrent.mockResolvedValue(
       createRecordingSession({
-        status: 'standby',
+        status: 'root-selected',
         targetRootLabel: 'section#app',
         targetRootSelectorPreview: 'body > section#app',
       })
     );
+    sessionStore.stopCurrent.mockResolvedValue(createRecordingSession({ status: 'stopped' }));
     sendToTabMock.mockResolvedValue({
       success: false,
       error: 'No activatable target root is available on this page.',
@@ -363,7 +369,7 @@ describe('background message handling', () => {
 
     const response = await dispatchMessage('START_RECORDING');
 
-    expect(sessionStore.setStandby).toHaveBeenCalledTimes(1);
+    expect(sessionStore.stopCurrent).toHaveBeenCalledTimes(1);
     expect(response).toEqual({
       success: false,
       error: 'No activatable target root is available on this page.',
