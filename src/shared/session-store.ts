@@ -120,6 +120,18 @@ function stylesheetRuleChangesKey(sessionId: string): string {
   return `sharingan.session.${sessionId}.stylesheet-rule-changes`;
 }
 
+function sessionCollectionKeys(sessionId: string): string[] {
+  return [
+    observedRootsKey(sessionId),
+    rootEventsKey(sessionId),
+    executionContextsKey(sessionId),
+    mutationsKey(sessionId),
+    styleChangesKey(sessionId),
+    computedStyleDiffsKey(sessionId),
+    stylesheetRuleChangesKey(sessionId),
+  ];
+}
+
 function buildRecentRootEvents(rootEvents: RootEventRecord[]): RecorderSummary['recentRootEvents'] {
   return rootEvents
     .slice()
@@ -274,7 +286,7 @@ export function createSessionStore({
       return false;
     }
 
-    if (session.status === 'selecting') {
+    if (session.status === 'selecting-root' || session.status === 'root-selected') {
       return true;
     }
 
@@ -285,6 +297,10 @@ export function createSessionStore({
     await adapter.set(CURRENT_RECORDER_KEY, summary);
   }
 
+  async function removeSessionCollections(sessionId: string): Promise<void> {
+    await Promise.all(sessionCollectionKeys(sessionId).map((key) => adapter.remove(key)));
+  }
+
   async function clearTransientSession(session: SessionRecord): Promise<void> {
     if (session.recordingWindowId) {
       await recordingWindowStore.finishWindow(session.recordingWindowId, now());
@@ -292,6 +308,7 @@ export function createSessionStore({
 
     await setCurrentSession(null);
     await setRecorderSummary(createEmptyRecorderSummary());
+    await removeSessionCollections(session.sessionId);
   }
 
   async function getResolvedSnapshotState(): Promise<{
@@ -320,10 +337,14 @@ export function createSessionStore({
     };
   }
 
+  async function getResolvedCurrentSession(): Promise<SessionRecord | null> {
+    return (await getResolvedSnapshotState()).session;
+  }
+
   return {
     async beginSelection(tabId: number): Promise<SessionRecord> {
       return enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (currentSession?.recordingWindowId && currentSession.status !== 'stopped') {
           await recordingWindowStore.finishWindow(
             currentSession.recordingWindowId,
@@ -331,7 +352,11 @@ export function createSessionStore({
           );
         }
 
-        const session = buildSession(tabId, 'selecting', now, createId);
+        if (currentSession) {
+          await removeSessionCollections(currentSession.sessionId);
+        }
+
+        const session = buildSession(tabId, 'selecting-root', now, createId);
         await setCurrentSession(session);
         await setRecorderSummary(createEmptyRecorderSummary());
         // Seed append-only storage for this session.
@@ -348,49 +373,23 @@ export function createSessionStore({
 
     async setSelectedRoot(selection: RootSelectionPayload): Promise<SessionRecord | null> {
       return enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!currentSession) {
           return null;
         }
 
-        if (currentSession.status !== 'selecting') {
+        if (currentSession.status !== 'selecting-root') {
           return null;
         }
 
         const nextSession: SessionRecord = {
           ...currentSession,
-          status: 'recording',
+          status: 'root-selected',
           activationToken: selection.activationToken,
           targetRootNodeId: createId('node'),
           targetRootLabel: selection.label,
           targetRootSelectorPreview: selection.selectorPreview,
           instrumentationHealth: 'planned',
-        };
-
-        const recordingWindow = await recordingWindowStore.beginWindow({
-          sessionId: nextSession.sessionId,
-          rootNodeId: nextSession.targetRootNodeId!,
-          rootLabel: selection.label,
-          selectorPreview: selection.selectorPreview,
-          startedAt: now(),
-        });
-        nextSession.recordingWindowId = recordingWindow.windowId;
-
-        await setCurrentSession(nextSession);
-        return nextSession;
-      });
-    },
-
-    async setStandby(): Promise<SessionRecord | null> {
-      return enqueue(async () => {
-        const currentSession = await getCurrentSession();
-        if (!currentSession || currentSession.status !== 'recording') {
-          return currentSession;
-        }
-
-        const nextSession: SessionRecord = {
-          ...currentSession,
-          status: 'standby',
         };
 
         await setCurrentSession(nextSession);
@@ -400,8 +399,8 @@ export function createSessionStore({
 
     async startRecording(): Promise<SessionRecord | null> {
       return enqueue(async () => {
-        const currentSession = await getCurrentSession();
-        if (!currentSession || currentSession.status !== 'standby') {
+        const currentSession = await getResolvedCurrentSession();
+        if (!currentSession || currentSession.status !== 'root-selected') {
           return currentSession;
         }
 
@@ -411,6 +410,22 @@ export function createSessionStore({
           stoppedAt: undefined,
         };
 
+        if (
+          !nextSession.recordingWindowId &&
+          nextSession.targetRootNodeId &&
+          nextSession.targetRootLabel &&
+          nextSession.targetRootSelectorPreview
+        ) {
+          const recordingWindow = await recordingWindowStore.beginWindow({
+            sessionId: nextSession.sessionId,
+            rootNodeId: nextSession.targetRootNodeId,
+            rootLabel: nextSession.targetRootLabel,
+            selectorPreview: nextSession.targetRootSelectorPreview,
+            startedAt: now(),
+          });
+          nextSession.recordingWindowId = recordingWindow.windowId;
+        }
+
         await setCurrentSession(nextSession);
         return nextSession;
       });
@@ -418,7 +433,7 @@ export function createSessionStore({
 
     async markRecorderBootstrapped(activationToken?: string): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession)) {
           return;
         }
@@ -437,7 +452,7 @@ export function createSessionStore({
 
     async appendObservedRoots(observedRoots: ObservedRootRecord[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || observedRoots.length === 0) {
           return;
         }
@@ -483,7 +498,7 @@ export function createSessionStore({
 
     async appendRootEvents(rootEvents: RootEventRecord[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || rootEvents.length === 0) {
           return;
         }
@@ -508,7 +523,7 @@ export function createSessionStore({
 
     async appendExecutionContexts(contexts: ExecutionContextRecord[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || contexts.length === 0) {
           return;
         }
@@ -534,7 +549,7 @@ export function createSessionStore({
 
     async appendMutations(mutations: MutationRecordLog[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || mutations.length === 0) {
           return;
         }
@@ -559,7 +574,7 @@ export function createSessionStore({
 
     async appendStyleChanges(styleChanges: StyleChangeLog[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || styleChanges.length === 0) {
           return;
         }
@@ -586,7 +601,7 @@ export function createSessionStore({
       stylesheetRuleChanges: StylesheetRuleChangeLog[]
     ): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || stylesheetRuleChanges.length === 0) {
           return;
         }
@@ -611,7 +626,7 @@ export function createSessionStore({
 
     async appendComputedStyleDiffs(diffs: ComputedStyleDiffLog[]): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!isRecordingSession(currentSession) || diffs.length === 0) {
           return;
         }
@@ -636,7 +651,7 @@ export function createSessionStore({
 
     async stopCurrent(): Promise<SessionRecord | null> {
       return enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (!currentSession) {
           return null;
         }
@@ -667,7 +682,7 @@ export function createSessionStore({
       domTree?: DomNodeSnapshot
     ): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (
           !isRecordingSession(currentSession) ||
           !currentSession.recordingWindowId ||
@@ -685,7 +700,7 @@ export function createSessionStore({
       frames: RecordingWindowFrame[]
     ): Promise<void> {
       await enqueue(async () => {
-        const currentSession = await getCurrentSession();
+        const currentSession = await getResolvedCurrentSession();
         if (
           !isRecordingSession(currentSession) ||
           !currentSession.recordingWindowId ||
@@ -703,7 +718,7 @@ export function createSessionStore({
     },
 
     async getCurrentWindow() {
-      const session = await getCurrentSession();
+      const session = await getResolvedCurrentSession();
       const recordingWindow = await recordingWindowStore.getCurrentWindow();
       if (!session?.recordingWindowId || recordingWindow?.windowId !== session.recordingWindowId) {
         return null;

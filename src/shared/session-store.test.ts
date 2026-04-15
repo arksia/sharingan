@@ -37,6 +37,18 @@ function createDeferred() {
   return { promise, resolve, reject };
 }
 
+function getSessionCollectionKeys(sessionId: string) {
+  return [
+    `sharingan.session.${sessionId}.observed-roots`,
+    `sharingan.session.${sessionId}.root-events`,
+    `sharingan.session.${sessionId}.execution-contexts`,
+    `sharingan.session.${sessionId}.mutations`,
+    `sharingan.session.${sessionId}.style-changes`,
+    `sharingan.session.${sessionId}.computed-style-diffs`,
+    `sharingan.session.${sessionId}.stylesheet-rule-changes`,
+  ];
+}
+
 describe('createSessionStore', () => {
   it('persists selection flow and recorder observation summary across store instances', async () => {
     const adapter = new MemoryAdapter();
@@ -51,7 +63,7 @@ describe('createSessionStore', () => {
 
     const store = createStore();
     const session = await store.beginSelection(12);
-    expect(session.status).toBe('selecting');
+    expect(session.status).toBe('selecting-root');
 
     const selected = await store.setSelectedRoot({
       label: 'section#app',
@@ -59,8 +71,11 @@ describe('createSessionStore', () => {
       activationToken: 'token-1',
     });
 
-    expect(selected?.status).toBe('recording');
+    expect(selected?.status).toBe('root-selected');
     expect(selected?.targetRootLabel).toBe('section#app');
+
+    const recording = await store.startRecording();
+    expect(recording?.status).toBe('recording');
 
     await store.markRecorderBootstrapped();
 
@@ -101,6 +116,44 @@ describe('createSessionStore', () => {
     const stoppedSnapshot = await reloadedStore.getSnapshot();
     expect(stoppedSnapshot.session?.status).toBe('stopped');
     expect(stoppedSnapshot.recorder.observedRootCount).toBe(2);
+  });
+
+  it('moves to root-selected after setSelectedRoot', async () => {
+    const store = createSessionStore({
+      adapter: new MemoryAdapter(),
+      now: () => 100,
+      createId: (prefix) => `${prefix}-1`,
+    });
+
+    await store.beginSelection(7);
+    const session = await store.setSelectedRoot({
+      label: '<div.hero>',
+      selectorPreview: 'div.hero',
+      activationToken: 'activation-1',
+    });
+
+    expect(session?.status).toBe('root-selected');
+  });
+
+  it('moves to recording only after startRecording', async () => {
+    const store = createSessionStore({
+      adapter: new MemoryAdapter(),
+      now: () => 100,
+      createId: (prefix) => `${prefix}-1`,
+    });
+
+    await store.beginSelection(7);
+    const notRecording = await store.startRecording();
+    expect(notRecording?.status).toBe('selecting-root');
+
+    await store.setSelectedRoot({
+      label: '<div.hero>',
+      selectorPreview: 'div.hero',
+      activationToken: 'activation-1',
+    });
+
+    const session = await store.startRecording();
+    expect(session?.status).toBe('recording');
   });
 
   it('clears expired selection-only sessions from the current snapshot', async () => {
@@ -164,6 +217,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#stable-root',
       activationToken: 'token-stable',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
     now += 15_001;
 
@@ -172,6 +226,91 @@ describe('createSessionStore', () => {
     expect(snapshot.session?.sessionId).toBe(session.sessionId);
     expect(snapshot.session?.status).toBe('recording');
     expect(snapshot.recorder.bootstrapped).toBe(true);
+  });
+
+  it('rejects writes and hides the current window for expired unbootstrapped recording sessions', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 350;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const session = await store.beginSelection(15);
+    await store.setSelectedRoot({
+      label: 'section#expired-recording',
+      selectorPreview: 'body > section#expired-recording',
+      activationToken: 'token-expired-recording',
+    });
+    await store.startRecording();
+    now += 15_001;
+
+    await store.appendRootEvents([
+      {
+        eventId: 'event-expired',
+        sessionId: session.sessionId,
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-expired',
+        targetLabel: 'button#expired',
+      },
+    ]);
+
+    const currentWindow = await (
+      store as unknown as { getCurrentWindow: () => Promise<{ windowId: string } | null> }
+    ).getCurrentWindow();
+    const persistedRootEvents = await adapter.get<RootEventRecord[]>(
+      `sharingan.session.${session.sessionId}.root-events`
+    );
+
+    expect(currentWindow).toBeNull();
+    expect(persistedRootEvents).toBeUndefined();
+  });
+
+  it('removes prior session collections when a new selection replaces the old session', async () => {
+    const adapter = new MemoryAdapter();
+    let now = 360;
+    let id = 0;
+    const store = createSessionStore({
+      adapter,
+      now: () => ++now,
+      createId: (prefix) => `${prefix}-${++id}`,
+    });
+
+    const firstSession = await store.beginSelection(16);
+    await store.setSelectedRoot({
+      label: 'section#first-session',
+      selectorPreview: 'body > section#first-session',
+      activationToken: 'token-first-session',
+    });
+    await store.startRecording();
+    await store.markRecorderBootstrapped();
+    await store.appendRootEvents([
+      {
+        eventId: 'event-first-session',
+        sessionId: firstSession.sessionId,
+        type: 'click',
+        timestamp: now,
+        targetNodeId: 'node-first-session',
+        targetLabel: 'button#first-session',
+      },
+    ]);
+
+    expect(
+      await adapter.get<RootEventRecord[]>(
+        `sharingan.session.${firstSession.sessionId}.root-events`
+      )
+    ).toHaveLength(1);
+
+    await store.beginSelection(17);
+
+    await Promise.all(
+      getSessionCollectionKeys(firstSession.sessionId).map(async (key) => {
+        expect(await adapter.get(key)).toBeUndefined();
+      })
+    );
   });
 
   it('tracks root event and execution context metrics in the recorder summary', async () => {
@@ -190,6 +329,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#panel',
       activationToken: 'token-2',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const rootEvents: RootEventRecord[] = [
@@ -254,6 +394,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#mutations',
       activationToken: 'token-mutation',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const mutations: MutationRecordLog[] = Array.from({ length: 24 }, (_, index) => ({
@@ -303,6 +444,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#styles',
       activationToken: 'token-style',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const styleChanges: StyleChangeLog[] = Array.from({ length: 24 }, (_, index) => ({
@@ -348,6 +490,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#rules',
       activationToken: 'token-rules',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const stylesheetRuleChangeLogs: StylesheetRuleChangeLog[] = Array.from(
@@ -401,6 +544,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#rules-boundary',
       activationToken: 'token-rule-boundary',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     await store.appendStylesheetRuleChanges([
@@ -458,6 +602,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#computed',
       activationToken: 'token-computed',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const computedDiffs = Array.from({ length: 24 }, (_, index) => ({
@@ -507,6 +652,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#panel',
       activationToken: 'token-async',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const contexts: ExecutionContextRecord[] = [
@@ -572,6 +718,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#panel',
       activationToken: 'token-diagnostics',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const asyncKinds = [
@@ -616,6 +763,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#root',
       activationToken: 'token-3',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const rootEvents: RootEventRecord[] = [
@@ -693,6 +841,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#root',
       activationToken: 'token-5',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     const observedRoots: ObservedRootRecord[] = [
@@ -748,6 +897,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#root',
       activationToken: 'token-6',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     await store.appendMutations([
@@ -801,6 +951,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#root',
       activationToken: 'token-7',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     await store.appendStyleChanges([
@@ -856,6 +1007,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#root',
       activationToken: 'token-8',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     await (
@@ -935,6 +1087,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#timeline',
       activationToken: 'token-4',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
     gateEnabled = true;
 
@@ -1000,6 +1153,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#a',
       activationToken: 'token-6',
     });
+    await store.startRecording();
     await store.markRecorderBootstrapped();
 
     gateEnabled = true;
@@ -1075,6 +1229,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#ready',
       activationToken: 'token-8',
     });
+    await store.startRecording();
 
     await store.markRecorderBootstrapped('wrong-token');
     snapshot = await store.getSnapshot();
@@ -1085,7 +1240,7 @@ describe('createSessionStore', () => {
     expect(snapshot.recorder.bootstrapped).toBe(true);
   });
 
-  it('creates and associates a recording window when the root is selected', async () => {
+  it('creates and associates a recording window when recording starts', async () => {
     const adapter = new MemoryAdapter();
     let now = 800;
     let id = 0;
@@ -1101,6 +1256,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#flow',
       activationToken: 'token-flow',
     });
+    await store.startRecording();
 
     const snapshot = await store.getSnapshot();
 
@@ -1133,6 +1289,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#flow-stop',
       activationToken: 'token-flow-stop',
     });
+    await store.startRecording();
 
     const stopped = await store.stopCurrent();
     const currentWindow = await (
@@ -1159,6 +1316,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#flow-stale',
       activationToken: 'token-flow-stale',
     });
+    await store.startRecording();
 
     const currentWindow = await (
       store as unknown as {
@@ -1216,6 +1374,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#flow-projection',
       activationToken: 'token-flow-projection',
     });
+    await store.startRecording();
 
     const currentWindow = await (
       store as unknown as {
@@ -1297,6 +1456,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#flow-root',
       activationToken: 'token-flow-root',
     });
+    await store.startRecording();
 
     await store.appendObservedRoots([
       {
@@ -1332,6 +1492,7 @@ describe('createSessionStore', () => {
       selectorPreview: 'body > section#first',
       activationToken: 'token-first',
     });
+    await store.startRecording();
 
     const firstWindow = await (
       store as unknown as {

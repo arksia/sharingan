@@ -18,12 +18,10 @@ export type Timestamp = number;
 
 export type SessionStatus =
   | 'idle'
-  | 'picking'
-  | 'standby'
+  | 'selecting-root'
+  | 'root-selected'
   | 'recording'
-  | 'ready'
-  | 'stopped'
-  | 'selecting';
+  | 'stopped';
 
 export type InstrumentationHealth = 'selection-only' | 'planned' | 'partial';
 
