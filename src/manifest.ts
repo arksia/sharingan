@@ -31,4 +31,10 @@ export default defineManifest({
   devtools_page: 'src/devtools/devtools.html',
   permissions: ['activeTab', 'scripting', 'storage', 'webNavigation'],
   host_permissions: ['<all_urls>'],
+  web_accessible_resources: [
+    {
+      matches: ['<all_urls>'],
+      resources: ['assets/main-world.js'],
+    },
+  ],
 });

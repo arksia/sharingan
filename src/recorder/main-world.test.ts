@@ -1208,6 +1208,14 @@ describe('installMainWorldRecorder', () => {
           return element.classList.contains('is-hidden') ? 'none' : 'block';
         }
 
+        if (property === 'margin-top') {
+          return element.classList.contains('is-hidden') ? '24px' : '0px';
+        }
+
+        if (property === 'border-radius') {
+          return element.classList.contains('is-hidden') ? '18px' : '6px';
+        }
+
         if (property === 'visibility') {
           return 'visible';
         }
@@ -1257,6 +1265,92 @@ describe('installMainWorldRecorder', () => {
         expect.objectContaining({
           source: 'class-change',
           property: 'display',
+        }),
+        expect.objectContaining({
+          source: 'class-change',
+          property: 'margin-top',
+        }),
+        expect.objectContaining({
+          source: 'class-change',
+          property: 'border-radius',
+        }),
+      ])
+    );
+  });
+
+  it('emits computed style diffs for className assignments inside the selected scope', async () => {
+    const testWindow = createTestWindow();
+    const { document: testDocument } = testWindow;
+    testWindow.getComputedStyle = vi.fn((element: Element) => ({
+      getPropertyValue(property: string) {
+        const hidden = element.className.includes('is-hidden');
+
+        switch (property) {
+          case 'display':
+            return hidden ? 'none' : 'block';
+          case 'visibility':
+            return 'visible';
+          case 'height':
+            return hidden ? '0px' : '120px';
+          case 'padding-top':
+            return hidden ? '0px' : '24px';
+          default:
+            return '';
+        }
+      },
+    })) as unknown as Window['getComputedStyle'];
+
+    const selectedRoot = testDocument.createElement('section');
+    const button = testDocument.createElement('button');
+    selectedRoot.className = 'panel';
+    selectedRoot.appendChild(button);
+    testDocument.body.appendChild(selectedRoot);
+
+    button.addEventListener('click', () => {
+      selectedRoot.className = 'panel is-hidden';
+    });
+
+    const postMessage = vi.spyOn(testWindow, 'postMessage');
+
+    installMainWorldRecorder(testWindow);
+    postMessage.mockClear();
+
+    selectedRoot.dispatchEvent(
+      new CustomEvent(ROOT_CAPTURE_ACTIVATE_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: { activationToken: 'activation-computed-classname' },
+      })
+    );
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await Promise.resolve();
+
+    const diffMessages = postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === 'RECORDER_COMPUTED_STYLE_DIFFS');
+
+    const diffs = diffMessages.flatMap((message) => {
+      const payload = (message as {
+        payload?: { diffs?: { source?: string; property?: string }[] };
+      }).payload;
+      return payload?.diffs ?? [];
+    });
+
+    expect(diffMessages.length).toBeGreaterThan(0);
+    expect(diffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'class-change',
+          property: 'height',
+          oldValue: '120px',
+          newValue: '0px',
+        }),
+        expect.objectContaining({
+          source: 'class-change',
+          property: 'padding-top',
+          oldValue: '24px',
+          newValue: '0px',
         }),
       ])
     );

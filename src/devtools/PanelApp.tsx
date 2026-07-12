@@ -3,7 +3,7 @@ import { createTranslator } from '@/shared/i18n';
 import { onMessage, sendToBackground } from '@/shared/messaging';
 import { RECORDER_WORKSPACE_PHASE } from '@/shared/session-phase';
 import { buildSessionViewModel } from '@/shared/session-view';
-import type { SessionStatusSnapshot } from '@/shared/types';
+import type { CommandResponse, SessionStatusSnapshot } from '@/shared/types';
 import { DomTreePanel } from './components/dom-tree/DomTreePanel';
 import { DetailPane } from './components/detail-pane/DetailPane';
 import { FlowTimelinePanel } from './components/flow-timeline/FlowTimelinePanel';
@@ -75,7 +75,17 @@ export default function PanelApp() {
   ): Promise<void> {
     setBusyCommand(command);
     try {
-      await sendToBackground(type);
+      const response = await sendToBackground<undefined, CommandResponse>(type);
+      if (response?.success === false) {
+        throw new Error(response.error ?? `${type} failed.`);
+      }
+
+      const nextSnapshot = await sendToBackground<undefined, SessionStatusSnapshot>(
+        'GET_SESSION_STATUS'
+      );
+      if (nextSnapshot) {
+        setSnapshot(nextSnapshot);
+      }
     } catch (error) {
       console.error(`[Sharingan] Failed to run ${type}:`, error);
     } finally {

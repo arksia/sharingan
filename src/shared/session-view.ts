@@ -8,7 +8,7 @@ import {
   buildSessionDetailPane,
   type SessionDetailPaneViewModel,
 } from './session-detail-view';
-import type { DomNodeSnapshot, FlowNode, SessionStatusSnapshot } from './types';
+import type { DomNodeSnapshot, FlowNode, SessionStatus, SessionStatusSnapshot } from './types';
 
 export type SessionTone = 'muted' | 'pending' | 'positive';
 export type SessionDomMarkerKind =
@@ -109,6 +109,22 @@ function formatScopeLabel(
   return translator.t('session.scope.targetAndShadowRoots', {
     count: observedRootCount - 1,
   });
+}
+
+function getMissingRecordingWindowLabel(
+  status: SessionStatus | undefined,
+  translator: UiTranslator
+): string {
+  switch (status) {
+    case 'root-selected':
+      return translator.t('session.stage.awaitingRecorderDesc');
+    case 'recording':
+      return translator.t('session.stage.capturingTimelineDesc');
+    case 'selecting-root':
+      return translator.t('session.stage.selectingDesc');
+    default:
+      return translator.t('sessionView.timeline.empty.noRecordingWindow');
+  }
 }
 
 function buildDomLabelIndex(root: DomNodeSnapshot | undefined): Map<string, string> {
@@ -212,19 +228,21 @@ export function buildSessionViewModel(
 ): SessionViewModel {
   const { session, recorder } = snapshot;
   const recordingWindow = snapshot.recordingWindow ?? null;
+  const reviewWindow = session?.status === 'stopped' ? recordingWindow : null;
+  const missingRecordingWindowLabel = getMissingRecordingWindowLabel(session?.status, translator);
   const filters: SessionFilterViewModel = {
     visibleOnly: options.visibleOnly ?? false,
     includeAsync: options.includeAsync ?? true,
     includeMotion: options.includeMotion ?? true,
     selectedNodeId: options.selectedNodeId,
   };
-  const targetLabels = buildDomLabelIndex(recordingWindow?.domTree);
-  const timeline = recordingWindow
+  const targetLabels = buildDomLabelIndex(reviewWindow?.domTree);
+  const timeline = reviewWindow
       ? buildReviewTimelineModel({
-        nodes: recordingWindow.nodes,
+        nodes: reviewWindow.nodes,
         translator,
         targetLabels,
-        frameSnapshots: recordingWindow.frames,
+        frameSnapshots: reviewWindow.frames,
         selectedNodeId: filters.selectedNodeId,
         selectedFlowNodeId: options.selectedFlowNodeId,
         includeAsync: filters.includeAsync,
@@ -236,10 +254,10 @@ export function buildSessionViewModel(
         trackLabel: translator.t('sessionView.timeline.track.changes'),
         frames: [],
         items: [],
-        emptyLabel: translator.t('sessionView.timeline.empty.noRecordingWindow'),
+        emptyLabel: missingRecordingWindowLabel,
       };
   const timelineItems = timeline.items;
-  const nodesById = buildFlowNodeIndex(recordingWindow?.nodes ?? []);
+  const nodesById = buildFlowNodeIndex(reviewWindow?.nodes ?? []);
   const activeTimelineItem =
     (options.selectedFlowNodeId
       ? timelineItems.find((item) => item.id === options.selectedFlowNodeId)
@@ -247,7 +265,7 @@ export function buildSessionViewModel(
   const activeFlowNode = activeTimelineItem ? nodesById.get(activeTimelineItem.id) ?? null : null;
   const relatedTargetNodeIds = collectRelatedTargetNodeIds(activeFlowNode, nodesById);
   const changedNodeIds = new Set(
-    (recordingWindow?.nodes ?? [])
+    (reviewWindow?.nodes ?? [])
       .filter((node) => node.targetNodeId && node.kind !== 'event' && node.kind !== 'task')
       .map((node) => node.targetNodeId!)
   );
@@ -255,7 +273,7 @@ export function buildSessionViewModel(
     {
       timelineItems,
       frames: timeline.frames,
-      nodes: recordingWindow?.nodes ?? [],
+      nodes: reviewWindow?.nodes ?? [],
       selectedFlowNodeId: options.selectedFlowNodeId,
       targetLabels,
     },
@@ -315,19 +333,19 @@ export function buildSessionViewModel(
     windowSummary: {
       title: translator.t('sessionView.window.title'),
       visibleEffectCount: String(
-        (recordingWindow?.nodes ?? []).filter((node) => node.kind === 'effect').length
+        (reviewWindow?.nodes ?? []).filter((node) => node.kind === 'effect').length
       ),
       motionCount: String(
-        (recordingWindow?.nodes ?? []).filter((node) => node.kind === 'motion').length
+        (reviewWindow?.nodes ?? []).filter((node) => node.kind === 'motion').length
       ),
-      totalNodeCount: String((recordingWindow?.nodes ?? []).length),
+      totalNodeCount: String((reviewWindow?.nodes ?? []).length),
     },
     domTree:
-      recordingWindow?.domTree
+      reviewWindow?.domTree
         ? {
             root: mapDomTreeNode(
-              recordingWindow.domTree,
-              recordingWindow.scope.rootNodeId,
+              reviewWindow.domTree,
+              reviewWindow.scope.rootNodeId,
               filters.selectedNodeId,
               activeFlowNode?.targetNodeId,
               relatedTargetNodeIds,
@@ -338,9 +356,7 @@ export function buildSessionViewModel(
         : null,
     timeline: {
       ...timeline,
-      emptyLabel: recordingWindow
-        ? timeline.emptyLabel
-        : translator.t('sessionView.timeline.empty.noRecordingWindow'),
+      emptyLabel: reviewWindow ? timeline.emptyLabel : missingRecordingWindowLabel,
     },
     detailPane,
     filters,

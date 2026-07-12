@@ -72,4 +72,43 @@ describe('buildReviewTimelineModel', () => {
       }),
     ]);
   });
+
+  it('aligns frames and change points on one shared time range', () => {
+    const timeline = buildReviewTimelineModel({
+      nodes: [
+        {
+          id: 'event-1',
+          kind: 'event',
+          timestamp: 100,
+          causeIds: [],
+          attribution: 'direct',
+          visibilityScore: 0,
+          summary: 'click',
+          evidence: [],
+        },
+        {
+          id: 'effect-1',
+          kind: 'effect',
+          timestamp: 200,
+          causeIds: ['event-1'],
+          attribution: 'direct',
+          visibilityScore: 1,
+          summary: 'visible',
+          evidence: [],
+        },
+      ],
+      frameSnapshots: [
+        { frameId: 'frame-1', timestamp: 150, imageUrl: 'data:image/jpeg;base64,1' },
+        { frameId: 'frame-2', timestamp: 200, imageUrl: 'data:image/jpeg;base64,2' },
+      ],
+      translator: createTranslator('en'),
+      targetLabels: new Map(),
+      includeAsync: true,
+      includeMotion: true,
+    });
+
+    expect(timeline.frames[1]?.positionPercent).toBe(100);
+    expect(timeline.items[0]?.positionPercent).toBe(100);
+    expect(timeline.frames[0]?.positionPercent).toBe(50);
+  });
 });

@@ -106,12 +106,12 @@ function buildFilmstripFrames(
   nodes: FlowNode[],
   changePoints: FlowNode[],
   frameSnapshots: RecordingWindowFrame[],
-  translator: UiTranslator
+  translator: UiTranslator,
+  start: number,
+  end: number
 ): ReviewFrameViewModel[] {
   if (frameSnapshots.length > 0) {
     const sortedFrames = frameSnapshots.slice().sort((left, right) => left.timestamp - right.timestamp);
-    const start = sortedFrames[0]!.timestamp;
-    const end = sortedFrames[sortedFrames.length - 1]!.timestamp;
     const range = Math.max(end - start, 1);
 
     return sortedFrames.map((frame, index) => ({
@@ -130,9 +130,6 @@ function buildFilmstripFrames(
     return [];
   }
 
-  const sortedAll = nodes.slice().sort((left, right) => left.timestamp - right.timestamp);
-  const start = sortedAll[0]!.timestamp;
-  const end = sortedAll[sortedAll.length - 1]!.timestamp;
   const range = Math.max(end - start, 1);
   const visibleAnchors = changePoints.filter((node) => node.kind === 'effect' || node.kind === 'motion');
   const anchors = visibleAnchors.length > 0 ? visibleAnchors : changePoints;
@@ -209,8 +206,12 @@ export function buildReviewTimelineModel({
   }
 
   const sortedAsc = includedNodes.slice().sort((left, right) => left.timestamp - right.timestamp);
-  const start = sortedAsc[0]!.timestamp;
-  const end = sortedAsc[sortedAsc.length - 1]!.timestamp;
+  const timelineTimestamps = [
+    ...sortedAsc.map((node) => node.timestamp),
+    ...frameSnapshots.map((frame) => frame.timestamp),
+  ];
+  const start = Math.min(...timelineTimestamps);
+  const end = Math.max(...timelineTimestamps);
   const range = Math.max(end - start, 1);
   const selectedId = selectedFlowNodeId ?? null;
   const changePointNodes = buildChangePointNodes(includedNodes);
@@ -234,7 +235,14 @@ export function buildReviewTimelineModel({
     title: translator.t('sessionView.timeline.track.changes'),
     filmstripLabel: translator.t('sessionView.timeline.filmstrip'),
     trackLabel: translator.t('sessionView.timeline.track.changes'),
-    frames: buildFilmstripFrames(includedNodes, changePointNodes, frameSnapshots, translator),
+    frames: buildFilmstripFrames(
+      includedNodes,
+      changePointNodes,
+      frameSnapshots,
+      translator,
+      start,
+      end
+    ),
     items,
     startTimeLabel: formatTimeLabel(start),
     endTimeLabel: formatTimeLabel(end),

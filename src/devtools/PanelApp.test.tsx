@@ -25,7 +25,7 @@ function createSnapshot(
     session: {
       sessionId: 'session-1',
       tabId: 7,
-      status: 'recording',
+      status: 'stopped',
       startedAt: 1,
       targetRootLabel: 'section#app',
       targetRootSelectorPreview: 'body > section#app',
@@ -245,6 +245,7 @@ describe('PanelApp', () => {
 
     expect(container.textContent).toContain('Ready To Record');
     expect(container.textContent).toContain('The target is selected. Start recording when you are ready.');
+    expect(container.textContent).not.toContain('The recording window has not been created yet.');
     expect(getButton('Pick Target')?.disabled).toBe(false);
     expect(getButton('Start Recording')?.disabled).toBe(false);
     expect(getButton('Stop')?.disabled).toBe(false);
@@ -331,5 +332,59 @@ describe('PanelApp', () => {
     });
 
     expect(sendToBackgroundMock).toHaveBeenCalledWith('START_RECORDING');
+  });
+
+  it('refreshes the snapshot after start recording when no push update arrives', async () => {
+    sendToBackgroundMock
+      .mockResolvedValueOnce(
+        createSnapshot({
+          session: {
+            sessionId: 'session-1',
+            tabId: 7,
+            status: 'root-selected',
+            startedAt: 1,
+            targetRootLabel: 'section#app',
+            targetRootSelectorPreview: 'body > section#app',
+            instrumentationHealth: 'planned',
+          },
+          recordingWindow: null,
+        })
+      )
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce(
+        createSnapshot({
+          session: {
+            sessionId: 'session-1',
+            tabId: 7,
+            status: 'recording',
+            startedAt: 1,
+            targetRootLabel: 'section#app',
+            targetRootSelectorPreview: 'body > section#app',
+            recordingWindowId: 'window-1',
+            instrumentationHealth: 'partial',
+          },
+        })
+      );
+
+    await act(async () => {
+      root.render(<PanelApp />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const startButton = getButton('Start Recording');
+    expect(startButton).not.toBeUndefined();
+
+    await act(async () => {
+      startButton!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(sendToBackgroundMock).toHaveBeenNthCalledWith(1, 'GET_SESSION_STATUS');
+    expect(sendToBackgroundMock).toHaveBeenNthCalledWith(2, 'START_RECORDING');
+    expect(sendToBackgroundMock).toHaveBeenNthCalledWith(3, 'GET_SESSION_STATUS');
+    expect(container.textContent).toContain('Recording');
+    expect(container.textContent).not.toContain('transition: margin-top');
   });
 });

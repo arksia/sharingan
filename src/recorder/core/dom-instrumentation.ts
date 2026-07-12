@@ -52,13 +52,39 @@ export function createDomInstrumentation({
   targetWindow: Window;
 }) {
   const trackedComputedStyleProperties = [
+    // Keep this list focused on user-visible design changes that are useful for recreation.
     'display',
     'visibility',
     'opacity',
     'color',
     'background-color',
+    'background-image',
     'width',
+    'min-width',
+    'max-width',
     'height',
+    'min-height',
+    'max-height',
+    'top',
+    'right',
+    'bottom',
+    'left',
+    'margin-top',
+    'margin-right',
+    'margin-bottom',
+    'margin-left',
+    'padding-top',
+    'padding-right',
+    'padding-bottom',
+    'padding-left',
+    'border-radius',
+    'box-shadow',
+    'filter',
+    'backdrop-filter',
+    'clip-path',
+    'row-gap',
+    'column-gap',
+    'gap',
     'transform',
   ] as const;
   let activeMutationObserver: MutationObserver | null = null;
@@ -745,6 +771,68 @@ export function createDomInstrumentation({
           );
         };
       }
+
+      const resolveClassNameSetterPrototype = (sample: Element): object | null => {
+        let prototype = Object.getPrototypeOf(sample);
+
+        while (prototype) {
+          const descriptor = Object.getOwnPropertyDescriptor(prototype, 'className');
+          if (descriptor?.get && descriptor.set) {
+            return prototype;
+          }
+
+          prototype = Object.getPrototypeOf(prototype);
+        }
+
+        return null;
+      };
+
+      const classNameSetterPrototypes = Array.from(
+        new Set(
+          [
+            resolveClassNameSetterPrototype(targetWindow.document.createElement('div')),
+            typeof targetWindow.document.createElementNS === 'function'
+              ? resolveClassNameSetterPrototype(
+                  targetWindow.document.createElementNS('http://www.w3.org/2000/svg', 'g')
+                )
+              : null,
+          ].filter((prototype): prototype is object => Boolean(prototype))
+        )
+      );
+
+      classNameSetterPrototypes.forEach((prototype) => {
+        const classNameDescriptor = Object.getOwnPropertyDescriptor(prototype, 'className');
+        if (!classNameDescriptor?.set || !classNameDescriptor.get) {
+          return;
+        }
+
+        restoreCallbacks.push(() => {
+          Object.defineProperty(prototype, 'className', classNameDescriptor);
+        });
+
+        Object.defineProperty(prototype, 'className', {
+          configurable: true,
+          enumerable: classNameDescriptor.enumerable ?? true,
+          get: classNameDescriptor.get,
+          set(this: Element, value: string): void {
+            const target = this instanceof Element ? this : null;
+            const beforeSample = target ? sampleTrackedComputedStyle(target) : null;
+
+            classNameDescriptor.set!.call(this, value);
+
+            const activeActivationToken = getActiveActivationToken();
+            if (!target || !beforeSample || !activeActivationToken) {
+              return;
+            }
+
+            const afterSample = sampleTrackedComputedStyle(target);
+            emitComputedStyleDiffs(
+              activeActivationToken,
+              createComputedStyleDiffDrafts(target, 'class-change', beforeSample, afterSample)
+            );
+          },
+        });
+      });
 
       if (nativeDomTokenList) {
         const nativeAdd = nativeDomTokenList.prototype.add;

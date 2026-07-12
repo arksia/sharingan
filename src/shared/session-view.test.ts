@@ -486,7 +486,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-window-1',
           tabId: 6,
-          status: 'recording',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -524,7 +524,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-window-1b',
           tabId: 16,
-          status: 'recording',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -547,7 +547,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-window-2',
           tabId: 7,
-          status: 'recording',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -574,7 +574,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-window-3',
           tabId: 8,
-          status: 'recording',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
@@ -622,8 +622,53 @@ describe('buildSessionViewModel', () => {
     );
 
     expect(view.domTree).toBeNull();
-    expect(view.timeline.emptyLabel).toBe('The recording window has not been created yet.');
+    expect(view.timeline.emptyLabel).toBe('Capturing a review window for the selected target.');
     expect(view.detailPane.emptyLabel).toBe('Select a timeline item to inspect it.');
+  });
+
+  it('keeps the review workspace frozen until recording stops', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-live',
+          tabId: 9,
+          status: 'recording',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'partial',
+          recordingWindowId: 'window-1',
+        },
+        recordingWindow: createRecordingWindow(),
+      }),
+      translator
+    );
+
+    expect(view.timeline.items).toEqual([]);
+    expect(view.timeline.frames).toEqual([]);
+    expect(view.domTree).toBeNull();
+    expect(view.timeline.emptyLabel).toBe('Capturing a review window for the selected target.');
+  });
+
+  it('uses the root-selected guidance as the empty timeline label before recording starts', () => {
+    const translator = createTranslator('en');
+    const view = buildSessionViewModel(
+      createSnapshot({
+        session: {
+          sessionId: 'session-window-4b',
+          tabId: 10,
+          status: 'root-selected',
+          startedAt: 1,
+          targetRootLabel: 'section#app',
+          targetRootSelectorPreview: 'body > section#app',
+          instrumentationHealth: 'planned',
+        },
+      }),
+      translator
+    );
+
+    expect(view.timeline.emptyLabel).toBe('The target is selected. Start recording when you are ready.');
   });
 
   it('compresses class changes into added and removed tokens', () => {
@@ -633,7 +678,7 @@ describe('buildSessionViewModel', () => {
         session: {
           sessionId: 'session-window-5',
           tabId: 10,
-          status: 'recording',
+          status: 'stopped',
           startedAt: 1,
           targetRootLabel: 'section#app',
           targetRootSelectorPreview: 'body > section#app',
