@@ -1292,12 +1292,15 @@ describe('createSessionStore', () => {
     await store.startRecording();
 
     const stopped = await store.stopCurrent();
+    const stoppedSnapshot = await store.getSnapshot();
     const currentWindow = await (
       store as unknown as { getCurrentWindow: () => Promise<{ endedAt?: number } | null> }
     ).getCurrentWindow();
 
     expect(stopped?.stoppedAt).toBeDefined();
     expect(currentWindow?.endedAt).toBe(stopped?.stoppedAt);
+    expect(stoppedSnapshot.recordingWindow?.windowId).toBe(stopped?.recordingWindowId);
+    expect(stoppedSnapshot.recordingWindow?.endedAt).toBe(stopped?.stoppedAt);
   });
 
   it('ignores stale recording window node appends', async () => {

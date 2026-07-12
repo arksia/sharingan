@@ -4,6 +4,18 @@ import { buildReviewTimelineModel } from './review-model';
 import type { FlowNode } from './types';
 
 describe('buildReviewTimelineModel', () => {
+  it('describes an existing empty window as having no valuable changes', () => {
+    const timeline = buildReviewTimelineModel({
+      nodes: [],
+      translator: createTranslator('en'),
+      targetLabels: new Map(),
+      includeAsync: true,
+      includeMotion: true,
+    });
+
+    expect(timeline.emptyLabel).toBe('No high-value changes yet');
+  });
+
   it('prefers captured screenshot frames for the filmstrip when frame snapshots exist', () => {
     const translator = createTranslator('en');
     const nodes: FlowNode[] = [

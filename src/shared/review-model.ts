@@ -201,7 +201,7 @@ export function buildReviewTimelineModel({
       trackLabel: translator.t('sessionView.timeline.track.changes'),
       frames: [],
       items: [],
-      emptyLabel: translator.t('sessionView.timeline.empty.noRecordingWindow'),
+      emptyLabel: translator.t('sessionView.timeline.empty.noValuableChanges'),
     };
   }
 
